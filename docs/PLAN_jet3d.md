@@ -14,7 +14,7 @@ All on the base grid at level 0 (`amr.max_level = 0`), the inlet noise off (`pro
 
 - **J0, the control**: the deck's own second-order scheme (`ps_wp_order = 2`, Godunov), Mac, 4 ranks.
 - **J1, the order-4 configuration**: `do_mol=1 rk_order=3 ps_wp_order=4` (the conditional defaults then give the stage projection with Strang and the two-stage sub-step; `cf_interp` is idle at one level), Mac, 4 ranks.
-- **J2, the device**: J0 and J1 on peart (DIM=3, CUDA), against the Mac runs.
+- **J2, the device**: J0 and J1 on peart (DIM=3, CUDA), against the Mac runs. A caveat on every device timing: peart is shared (another user's desktop session was active during these runs, 27 Nov), so each timing is read with the load average and the GPU's other processes at the time, and a timing taken under a competing GPU process is marked as such and not used for a ratio.
 - **J3, the demo**: after J0 to J2 hold, J1's configuration with `amr.max_level = 1` and the noise on, on the device, plotfiles every 10 steps: the deliverable, with its cost per step and the J0-form run beside it.
 
 ## 3. Predictions and falsifiers
