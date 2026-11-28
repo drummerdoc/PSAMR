@@ -57,3 +57,13 @@ Every item proven the same way: the dial at 0 bitwise on the 22-run reference se
 **State.** Three dials, each proven inert at 0, each proven bitwise at 1 on the same evidence.
 
 **Decision (Marc, 27 November 2026): all three at 1.** The 22-run set on the new defaults against the previous references: every plotfile written after a step bitwise, the battery "21 identical, 0 changed", and the 14 initial plotfiles of the seven two-level runs moved in their Temp slot alone (XC2D by 4e-5 K on the covered coarse cells, the fine-box deck by round-off), as the record foresaw; the bench 23.5 s. That set is the reference from here (the previous one kept beside it as `ref_pre_hyg` with its fingerprint). The dials at 0 stay for A/B. What the pass did not touch: the hydro's own two inversions per cell in `ctoprim`, `estTimeStep`'s sound speed, the CPU load imbalance (item 4, parked).
+
+## 6. The register item: the pipe-break's device difference, located (planned 28 November 2026, Marc's word)
+
+The 2-D pipe-break bench at 200 steps differs between the device and the Mac by $10^{-2}$ of range at the orifice (§5 item 5), where the tube, XC2D and the 3-D jet agree to $10^{-9}$ and below. The 3-D deck runs with the flash off; the 2-D bench with it on. The bisection, no code change:
+
+- **F0, the Mac and the device with the flash off** (`ps_flash_tau = 0`, else the bench): the 200-step plotfiles compared.
+- **F1, the first steps with the flash on**: 20 steps with a plotfile at every step on both machines; the step at which the difference first exceeds round-off, and in which cells.
+- **F2, the device built without fast math** (`USE_CUDA_FAST_MATH = FALSE`, the one flag; the build otherwise the same): the 200-step bench with the flash on against the Mac, and the 20-step series.
+
+Predictions: (1) F0 agrees to round-off, below $10^{-9}$ of range, like the 3-D jet: the flash is the path. Falsifier: above $10^{-6}$. (2) F1's difference appears at the step the flash first fires, in flash cells at the orifice, above $10^{-10}$ of range there and nowhere else at that step. Falsifier: a difference before any flash, or spread beyond the flash cells at its first step. (3) F2 brings the 200-step difference from $10^{-2}$ to below $10^{-6}$ of range: the flash kernel's transcendental arithmetic under the device's fast-math intrinsics is the cause. Falsifier: F2 unchanged within a factor of ten, which would point at a device-only branch or the kernel's own sensitivity to round-off, to be read from F1's growth.
