@@ -48,6 +48,9 @@ ps_augment_primitives(int i, int j, int k,
 {
     amrex::Real U[NVAR];
     for (int n = 0; n < NVAR; ++n) U[n] = u(i,j,k, n);
+#if !defined(AMREX_USE_GPU)
+    hem::hem_diag::cell[0] = i; hem::hem_diag::cell[1] = j; hem::hem_diag::cell[2] = k;   // for the no-root abort's message
+#endif
     const PsCellState s = ps_cell_state(U, pr);
 
     // G3 outcome counters (PS_guards.H): the host phase is the reference,

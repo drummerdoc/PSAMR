@@ -99,6 +99,14 @@ inline void strict_abort(const char* site, const char* what, double rho,
 //  it stops the run in every build: no dial, no clamp, no substitution.
 //  Reached from device-annotated code: on the device it traps without
 //  the host-only diagnostic print.
+#if !defined(HEM_NO_AMREX) && !defined(AMREX_USE_GPU)
+//  Host-only diagnostic slot (instrument, 30 Nov 2026): the cell (i, j, k)
+//  and level the caller is working on, set by the per-cell drivers that
+//  know it (ps_augment_primitives sets the cell, construct_hydro_source
+//  the level) and printed by the no-root abort below, which has no other
+//  way to name its cell.  -1 = unset.
+namespace hem_diag { inline thread_local int cell[4] = {-1, -1, -1, -1}; }
+#endif
 AMREX_GPU_HOST_DEVICE inline void
 ps_eos_noroot(const char* what, double rho, double e,
               double e_bound, double T_bound, int phase)
@@ -110,6 +118,7 @@ ps_eos_noroot(const char* what, double rho, double e,
     ))
     AMREX_IF_ON_HOST((
     amrex::AllPrint() << "\n[PS-EOS] NO ROOT -- this (rho,e) is not a state.\n"
+        << "  caller's cell (i,j,k) = (" << hem_diag::cell[0] << "," << hem_diag::cell[1] << "," << hem_diag::cell[2] << ")  level " << hem_diag::cell[3] << "  (-1 = unset)\n"
                    << "  " << what << "\n"
                    << "  rho = " << rho << " kg/m^3    e = " << e << " J/kg"
                    << "    branch = " << (phase == 1 ? "LIQUID" : "VAPOR") << "\n"

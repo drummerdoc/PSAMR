@@ -102,6 +102,9 @@ PSAMR::construct_hydro_source (const MultiFab& S,
       int ncomp = src_to_fill.nComp();
 #endif
 
+#if defined(USE_PS_HYDRO) && !defined(AMREX_USE_GPU)
+      hem::hem_diag::cell[3] = level;   // for the no-root abort's message
+#endif
       amrex::MFItInfo tiling = amrex::TilingIfNotGPU() ? amrex::MFItInfo().EnableTiling(hydro_tile_size) : amrex::MFItInfo();
       for (MFIter mfi(S_new, tiling); mfi.isValid(); ++mfi)
       {
