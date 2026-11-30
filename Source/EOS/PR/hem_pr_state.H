@@ -31,6 +31,7 @@
 #if defined(PSAMR_PS_DIAG) && !defined(HEM_NO_AMREX)
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
+#include <string>
 #endif
 #include <cmath>
 
@@ -105,7 +106,13 @@ inline void strict_abort(const char* site, const char* what, double rho,
 //  know it (ps_augment_primitives sets the cell, construct_hydro_source
 //  the level) and printed by the no-root abort below, which has no other
 //  way to name its cell.  -1 = unset.
-namespace hem_diag { inline thread_local int cell[4] = {-1, -1, -1, -1}; }
+namespace hem_diag {
+    inline thread_local int cell[4] = {-1, -1, -1, -1};   // i, j, k, level
+    inline thread_local const char* site = "unset";        // the caller that set the cell
+    inline thread_local int extra[2] = {-1, -1};           // the face solve: direction, side (0 = the left edge, 1 = the right edge)
+    inline void set(int i, int j, int k, const char* s, int d = -1, int side = -1)
+    { cell[0] = i; cell[1] = j; cell[2] = k; site = s; extra[0] = d; extra[1] = side; }
+}
 #endif
 AMREX_GPU_HOST_DEVICE inline void
 ps_eos_noroot(const char* what, double rho, double e,
@@ -119,6 +126,11 @@ ps_eos_noroot(const char* what, double rho, double e,
     AMREX_IF_ON_HOST((
     amrex::AllPrint() << "\n[PS-EOS] NO ROOT -- this (rho,e) is not a state.\n"
         << "  caller's cell (i,j,k) = (" << hem_diag::cell[0] << "," << hem_diag::cell[1] << "," << hem_diag::cell[2] << ")  level " << hem_diag::cell[3] << "  (-1 = unset)\n"
+        << "  set by: " << hem_diag::site
+        << (hem_diag::extra[0] >= 0 ? (hem_diag::extra[1] == 0 ? " -- direction " : " -- direction ") : "")
+        << (hem_diag::extra[0] >= 0 ? std::to_string(hem_diag::extra[0]) : std::string(""))
+        << (hem_diag::extra[0] >= 0 ? (hem_diag::extra[1] == 0 ? ", the LEFT edge (the high edge of the cell one lower along the direction); (i,j,k) is the face's nodal index" : ", the RIGHT edge (the low edge of the cell (i,j,k)); (i,j,k) is the face's nodal index") : "")
+        << "\n"
                    << "  " << what << "\n"
                    << "  rho = " << rho << " kg/m^3    e = " << e << " J/kg"
                    << "    branch = " << (phase == 1 ? "LIQUID" : "VAPOR") << "\n"

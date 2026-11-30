@@ -924,6 +924,9 @@ ps_apply_imex_sweep(amrex::MultiFab& S, amrex::MultiFab& D, amrex::iMultiFab& st
         if (form == 0) {
             amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept
             {
+#if !defined(AMREX_USE_GPU)
+                hem::hem_diag::set(i, j, k, "the relaxation (PS_relax.H), the cell");
+#endif
                 amrex::Real a1, m1, m2;
                 if (ps_x3f_imex_prepare(i, j, k, U, Da, l_pres, stage, a1, m1, m2)) admitted(i, j, k, a1, m1, m2);
             });
@@ -999,6 +1002,9 @@ ps_apply_mechanical_projection(amrex::MultiFab& S, int nghost = 0,
         amrex::Array4<amrex::Real> const& U = S.array(mfi);
         amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept
         {
+#if !defined(AMREX_USE_GPU)
+            hem::hem_diag::set(i, j, k, "the relaxation (PS_relax.H), the cell");
+#endif
             ps_mechanical_relax_cell(i, j, k, U, eos, l_pres, tol_P_rel);
         });
     }
@@ -1065,6 +1071,9 @@ ps_apply_mechanical_projection_pt(amrex::MultiFab& S_new, const amrex::MultiFab&
         // every cell of the box grown by one.
         amrex::ParallelFor(gbx, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept
         {
+#if !defined(AMREX_USE_GPU)
+            hem::hem_diag::set(i, j, k, "the relaxation (PS_relax.H), the cell");
+#endif
             using amrex::Real;
             Real U[NVAR], Uc[NVAR], U0[NVAR], Uc0[NVAR];
             for (int n = 0; n < NVAR; ++n) { U[n] = Ug(i, j, k, n); Uc[n] = U[n]; }
@@ -1124,6 +1133,9 @@ ps_apply_mechanical_projection_pt(amrex::MultiFab& S_new, const amrex::MultiFab&
         amrex::Array4<const amrex::Real> const pcc = pc_fab.const_array();
         amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept
         {
+#if !defined(AMREX_USE_GPU)
+            hem::hem_diag::set(i, j, k, "the relaxation (PS_relax.H), the cell");
+#endif
             using amrex::Real;
             Real Uavg[NVAR];
             for (int n = 0; n < NVAR; ++n) Uavg[n] = Ug(i, j, k, n);
@@ -1225,6 +1237,9 @@ ps_apply_relaxation(amrex::MultiFab& S_new, amrex::Real dt = amrex::Real(0),
             const amrex::Array4<amrex::Real> C = use_ccache ? corridor_cache->array(mfi) : amrex::Array4<amrex::Real>{};
             amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept
             {
+#if !defined(AMREX_USE_GPU)
+                hem::hem_diag::set(i, j, k, "the relaxation (PS_relax.H), the cell");
+#endif
                 ps_corridor_project(i, j, k, U, l_pres, C, use_ccache);
                 if (relax_mode == 5) {
                     ps_x3_grid_relax_cell(i, j, k, U, eos, l_pres, xp, pres_diag, dt);

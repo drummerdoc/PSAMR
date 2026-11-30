@@ -168,6 +168,9 @@ inline void ps_apply_corridor_projection(amrex::MultiFab& S, int nghost)
         const amrex::Box bx = mfi.growntilebox(nghost);
         amrex::Array4<amrex::Real> const& U = S.array(mfi);
         amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+#if !defined(AMREX_USE_GPU)
+            hem::hem_diag::set(i, j, k, "the corridor projection (PS_corridor.H), the cell");
+#endif
             ps_corridor_project(i, j, k, U, pr);
         });
     }

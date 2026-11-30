@@ -78,6 +78,9 @@ ps_resync_mixture_mass(amrex::MultiFab& S_new, int nghost = 0)
         amrex::Array4<amrex::Real> const& U = S_new.array(mfi);
         amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept
         {
+#if !defined(AMREX_USE_GPU)
+            hem::hem_diag::set(i, j, k, "the floors (PS_floors.H), the cell");
+#endif
             const Real m1 = U(i,j,k, UM1RHO1);
             const Real m2 = U(i,j,k, UM2RHO2);
             const Real s  = m1 + m2;
@@ -126,6 +129,9 @@ ps_resync_phase_energy(amrex::MultiFab& S_new, int nghost = 0)
         amrex::Array4<amrex::Real> const& U = S_new.array(mfi);
         amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept
         {
+#if !defined(AMREX_USE_GPU)
+            hem::hem_diag::set(i, j, k, "the floors (PS_floors.H), the cell");
+#endif
             const Real ue1 = U(i,j,k, UE1);
             const Real ue2 = U(i,j,k, UE2);
             const Real ued = U(i,j,k, UEDEN);
@@ -192,6 +198,9 @@ ps_apply_floor(amrex::MultiFab& S_new, int nghost = 0)
         amrex::Array4<amrex::Real> const& U = S_new.array(mfi);
         amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept
         {
+#if !defined(AMREX_USE_GPU)
+            hem::hem_diag::set(i, j, k, "the floors (PS_floors.H), the cell");
+#endif
             Real alpha1 = U(i,j,k, UALPHA1);
             if (!std::isfinite(alpha1)) return;
             alpha1 = std::max(alpha_floor, std::min(Real(1.0) - alpha_floor, alpha1));

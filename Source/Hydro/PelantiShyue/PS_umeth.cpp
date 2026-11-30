@@ -173,7 +173,13 @@ ps_wp_face_core(int idir, int i, int j, int k,
     using amrex::Real;
     const bool in_valid = vbox.contains(amrex::IntVect(AMREX_D_DECL(i,j,k)));
     Real FL[NVAR], FR[NVAR];
+#if !defined(AMREX_USE_GPU)
+    hem::hem_diag::set(i, j, k, "the face solve (ps_wp_face_core), a reconstructed edge state", idir, 0);   // for the no-root abort's message
+#endif
     const PsCellState sL = ps_cell_state(UL, l_pres);
+#if !defined(AMREX_USE_GPU)
+    hem::hem_diag::set(i, j, k, "the face solve (ps_wp_face_core), a reconstructed edge state", idir, 1);
+#endif
     const PsCellState sR = ps_cell_state(UR, l_pres);
     ps_physical_flux(idir, UL, sL, FL);
     ps_physical_flux(idir, UR, sR, FR);

@@ -366,6 +366,9 @@ PSAMR::construct_hydro_source (const MultiFab& S,
 #endif
       } // mfi
     } // openmp
+#if defined(USE_PS_HYDRO) && !defined(AMREX_USE_GPU)
+    hem::hem_diag::set(-1, -1, -1, "unset (after the hydro: an operator without a setter)");   // the slot would otherwise hold ctoprim's last cell
+#endif
 
     BL_PROFILE_VAR_STOP(PC_UMDRV);
 }
