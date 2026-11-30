@@ -2597,6 +2597,16 @@ then limits only itself.  The prediction for the battery becomes: the
 single-phase rows bitwise, the two-phase rows within 1\,\% but B11 (the
 presence-logic interface) within 5\,\%; falsifier 5 and 20\,\%.
 
+\paragraph{Second form refuted, third form built (30 November).}  The
+per-phase form with the $\alpha$ fluctuation scaled by the smaller of
+the two phases' $\theta$ failed B9 and moved B11 by 52\,\%: a phase
+absent in the donor ($m_k = 0$) with a reconstructed outflow has
+$\theta_k = 0$, and the $\alpha$ transport was zeroed at every vanish
+front.  The form built: the $\alpha$ fluctuation is scaled by the
+smaller $\theta$ of the phases \emph{present} in the donor ($m_k > 0$);
+an absent phase's own mass flux is still zeroed, which is the limiter's
+purpose there.  The record below is of this form.
+
 % =====================================================================
 \section{Parked}
 \label{sec:parked}
@@ -6402,5 +6412,106 @@ device at the tip: the conversions with their limiter and boundary
 rule, the point projection with the pair on the kernel's change, the
 sharpening, the deterministic register and the energy co-move.  The
 GPU side of the branch is closed again.  Nothing to decide.
+
+
+\subsection{Follow-up 27: the positivity of the order-4 phase-mass flux (30 November 2026, Mac \code{llvm})}
+\label{sec:fu27-record}
+
+\paragraph{What was built.}  \code{PSAMR.ps\_wp\_mass\_pos} (0 = as
+before, the default until Marc's word; 1 = the limiter of
+section~\ref{sec:fu27-plan} in its third form): under order 4 the face
+solve runs on the faces of the box grown by one into local stores, a
+pass forms $\theta_k = \min(1, m_k / (\Delta t\, O_k))$ per cell and
+phase on the grown box, and a pass writes the valid faces: each phase's
+mass flux, its $E_k$ fluctuations and its stored phase-energy flux
+scaled by the donor's $\theta_k$, the $\alpha_1$ fluctuation by the
+smaller $\theta$ of the donor's present phases, the mixture slots and
+the stored $P$, $\alpha$ and $u_n$ copied.  Counted \code{wp\_pos(cells,
+faces)} and \code{wp\_pos\_theta\_min} on the \code{[PS-GUARD]} line.
+The first build also widened the ghost region by one; the edges the
+grown faces read lie on the box grown by two and reach four cells out,
+within the four the order-4 path already carries, so the layer was
+removed (the tube and the ADV2D fine box bitwise against the build
+with it: nothing read it).
+
+\paragraph{The predictions against the runs.}
+\begin{enumerate}[nosep]
+\item \textbf{Held.}  Dial 0: the 22-run reference set bitwise (every
+      plotfile identical, the battery identical), on the first build
+      and on the final tree.
+\item \textbf{Held.}  Dial 1 on the ADV2D fine box (two levels, the
+      quartic fill): bitwise its record, no cell limited.
+\item \textbf{Partly held.}  Dial 1 on the tube at order 4: limited at
+      steps 5 to 18 and at none after (14 steps, $\theta_{\min} = 0.075$),
+      the start-up cells of the rarefaction head as predicted; the
+      solution at step 300 within $8.4\times10^{-2}$ of range of the
+      unlimited run, the step sensitivity's scale; the vacuum folds
+      were already zero at order 4 in both runs, so there was nothing
+      to halve.  The order-4 battery (the acceptance table under the
+      order-4 configuration, off against on): the single-phase rows
+      bitwise, B2 and B11 within 0.1\,\%, B4's and B10's velocity errors
+      $+3.5$ and $+3.4\,\%$, their density and pressure within 0.6\,\%:
+      above the 1\,\% predicted, below the 5\,\% falsifier.  The two
+      rows are the shock-tube pairs whose contact carries a depleting
+      trace; the limiter acts there by design.
+\item \textbf{Refuted, on the caveat's item.}  The Mac restart of the
+      3-D run from its step-450 checkpoint (order 4, mode 2, two fine
+      levels) passes step 450, in which the unlimited run died, and
+      dies in step 451.  The stage overdraw is gone: the limiter acted
+      on 13, 20, 25 and 29 cells of level 2 in the four fine substeps of
+      step 450 and on 4 cells of level 0, and no stage removed more of a
+      phase than its cell held (the seed cell's $m_1$ went 9.0 to 2.66
+      in one stage and 4.08 to 0.095 in another, 70 and 98\,\%, where the
+      unlimited run removed 395\,\%).  The chain that remains is J4b's
+      second item, traced in the seed cell (116, 118, 159) of level 2
+      and its six $x$-neighbours: after the first fine substep's
+      relaxation the mode-2 operator writes $\alpha_1$ from 0.0055 to
+      0.271 at fixed $m_1$, a liquid at 33\,kg/m$^3$ where the cell had
+      1630; the floor then writes $e_1$ from $-382$ to $-93$\,kJ/kg, the
+      next relaxation to $+396$; two substeps later the vapour's $e_2$
+      is $-133$\,kJ/kg after the stage and $-139$ after the floor, $\alpha_1
+      = 0.53$ with $\rho_1 = 2.6$\,kg/m$^3$.  The hydro of the next
+      substep converts this cell without refusing it (the liquid's
+      branch solve returns the cubic's single root at that density, the
+      vapour is slaved and not queried), and the first query that
+      reaches the vapour is the order-4 face solve's, on the cell's
+      reconstructed low $x$-edge ($\rho = 45.4$, $e = -48$\,kJ/kg, the
+      vapour branch): the abort.  The limiter does what it claims; the
+      remaining failure is the relaxation's and the floors' writes on a
+      phase with no state on its branch, item (b) of
+      \code{docs/PLAN\_jet3d.md} J4b, which mode 6 refuses at its band
+      gate.  The mode-6 comparison (J5) is where this dial earns or
+      loses its default.
+\item \textbf{Held and partly held.}  Conservation exact (the fine box
+      at the identity's round-off); the tube's cost $+10.9\,\%$ (63.9
+      against 57.6\,s), at the 10\,\% predicted and below the 15\,\%
+      falsifier.
+\item \textbf{Pending.}  The GPU line waits on peart, which runs J5.
+\end{enumerate}
+
+\paragraph{Found on the way: the no-root message's cell.}  The
+\code{[PS-EOS] NO ROOT} message named (148, 148, 196), a cell outside
+every level-2 box, five cells past the nearest corner in all three
+directions; rebuilt without the extra ghost layer it named (147, 147,
+195), four past.  The slot it prints is set by ctoprim per cell and by
+no other EOS caller, so after ctoprim's loop it holds the loop's last
+cell, the far corner of the grown box, and any later caller's abort
+wore that cell.  The backtrace put this abort in the face solve.  The
+slot now carries its setter's name and, for the face solve, the
+direction and the edge; ctoprim, the face solve, the floors, the
+relaxation sweeps and the corridor projection set it, and the hydro
+resets it to ``unset'' when it ends, so a caller without a setter says
+so.  The cell tracer prints a line of cells on request
+(\code{PSAMR.ps\_trace\_line\_dir}, \code{ps\_trace\_line\_n}).  Both are
+host-only instruments, bitwise by construction and covered by the
+cycle.  The register item this follow-up opened (XC2D at dial 1 with
+no cell limited: $9\times10^{-14}$ and $4\times10^{-9}$ of range) was the
+extra ghost layer: with it gone, XC2D at dial 1 is bitwise its
+reference.  How a never-read layer reached the valid faces is not
+chased; the layer is gone.
+
+\paragraph{State.}  The dial exists at 0; the proofs stand as above;
+Marc decides the default on the J5 evidence.  Item (b) is scheduled as
+written in J4b.
 
 \end{document}
