@@ -2499,6 +2499,83 @@ the error by \code{adv2d\_err.py}.
       the plotfiles are the comparison.
 \end{enumerate}
 
+\subsection*{Follow-up 27: the positivity of the order-4 phase-mass flux (planned 30 November 2026, Marc's word)}
+\label{sec:fu27-plan}
+
+The 3-D production run at order 4 (\code{docs/PLAN\_jet3d.md}, J4b) blew
+up through a cell whose minority phase the order-4 hydro drained by 395\,\%
+of its mass in one stage: the conserved phase-mass fluxes of the
+reconstructed faces are not bounded by the cell's content, where the
+second-order path's first-order upwind fluctuation cannot remove more than
+a cell holds at a CFL number below one.  The remedy is a flux limiter of
+the Zalesak kind toward zero transport, derived, with no constant.
+
+\paragraph{The rule.}  For a cell $i$ and a phase $k$ the forward-Euler
+update of the stage is $m_k^{\mathrm{new}} = m_k - \Delta t \sum_d (F_{k,\mathrm{hi}} - F_{k,\mathrm{lo}})/\Delta x_d$.
+Let $O_{k,i} = \sum_d [\max(0, F_{k,\mathrm{hi}}) + \max(0, -F_{k,\mathrm{lo}})]/\Delta x_d$
+be the cell's outflow of phase $k$; the inflows only add mass.  With
+$\theta_i = \min\big(1, \min_k m_{k,i} / (\Delta t\, O_{k,i})\big)$
+and every face's fluxes scaled by the $\theta$ of the cell the face's
+mass flux leaves (the donor, by the sign of the mixture mass flux), each
+cell's outflow after scaling is at most its mass over $\Delta t$, so
+$m_k^{\mathrm{new}} \ge 0$ for both phases; the same scaled flux leaves
+one cell and enters its neighbour, so the sum is conserved; $\theta$ is a
+continuous function of the state, equal to one wherever no cell would be
+emptied within the step, so the limiter is invisible on every resolved
+flow (rule 12) and introduces no constant (rule 1: the bound is $m_k \ge
+0$, the fold's own definition of an absent phase).  The three stages of
+SSPRK(3,3) are convex combinations of forward-Euler steps with the full
+$\Delta t$, so the bound holds for each stage with $\Delta t$ and for the
+combination.  At a face the whole conserved flux vector is scaled by
+$\theta$, so mass, momentum and total energy leave together and the
+donor's velocity and specific energy do not run away as its mass is
+limited; the face's non-conserved fluctuations ($A^\mp$ of $\alpha_1$,
+$E_1$, $E_2$) and its stored phase-energy fluxes for the in-cell term are
+scaled by the same $\theta$, so $e_k$ of the limited phase travels with
+its mass (follow-up 24's lesson) and the Abgrall consistency of the
+$\alpha$ transport with the mass transport is kept.  The viscous flux,
+dissipative and massless, is added afterwards unscaled.
+
+\paragraph{Implementation.}  \code{PSAMR.ps\_wp\_mass\_pos} (0 = as now; 1
+= the limiter), read on the host.  Under 1 the order-4 face solve runs on
+the faces of the box grown by one, so that every face of the box has both
+of its cells' $\theta$ from their complete flux sets (a face shared by two
+boxes is then scaled identically on both sides; a limiter that saw only
+its own box's cells would scale a shared face on one side only and break
+conservation at the box boundary); the reconstructed edges already exist
+there.  A pass computes $\theta$ per cell on the grown box, a pass scales
+the fluxes and the face store per face, Pass 3 and the conserved update
+follow unchanged.  Counted on the \code{[PS-GUARD]} line:
+\code{wp\_pos\_cells} (cells with $\theta < 1$), \code{wp\_pos\_faces},
+\code{wp\_pos\_theta\_min}.
+
+\paragraph{Predictions and falsifiers.}
+\begin{enumerate}[nosep]
+\item 0 bitwise on the 22-run reference set and the battery.
+\item 1: the smooth ADV2D order series bitwise its record ($\theta = 1$
+      everywhere: no cell of a smooth field empties within a step), the
+      rates unchanged exactly.  Falsifier: any cell limited on ADV2D.
+\item 1: the tube at order 4 limited at the rarefaction head's start-up
+      cells, where Stage~3 counted its vacuum folds (steps 3 to 13), and
+      nowhere after step 30; the vacuum folds fewer by at least half; the
+      solution within its step sensitivity of the unlimited run; the
+      battery's single-phase rows bitwise, its two-phase rows within
+      1\,\% (the vanish fronts of B9 and B11 are where it may act).
+      Falsifier: cells limited after step 30 on the tube, or a battery
+      row moving by more than 5\,\%.
+\item 1: the Mac restart of the 3-D run from its step-450 checkpoint
+      (order 4, mode 2) runs 20 steps with no no-root abort: the stage
+      cannot remove more than the cell's mass and the fold receives
+      nothing negative.  Falsifier: the abort within 20 steps.  (The
+      floor's and mode 2's energies on the unreachable slot, J4b's second
+      item, are not touched; a later failure is on that item.)
+\item Conservation exact (the fine-box check at $10^{-15}$); cost at
+      order 4 within 10\,\% (one more layer of faces and two light
+      passes).  Falsifier: above 15\,\%.
+\item GPU: bitwise its own form on the device; the device against the
+      Mac at the known lines.
+\end{enumerate}
+
 % =====================================================================
 \section{Parked}
 \label{sec:parked}
