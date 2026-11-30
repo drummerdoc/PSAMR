@@ -8,10 +8,10 @@
 Level 0 only, pure numpy, any dimension (the box regex reads 1-, 2- or 3-D).  docs/PLAN_jet3d.md."""
 import sys, re, glob, numpy as np
 
-def read(p):
+def read(p, level=0):
     hdr = open(p + '/Header').read().split('\n'); nv = int(hdr[1]); names = hdr[2:2 + nv]
     t = float(hdr[2 + nv + 1])
-    d = p + '/Level_0'
+    d = p + '/Level_%d' % level
     cH = open(d + '/Cell_H').read().split('\n')
     fn = [l.split()[1] for l in cH if l.startswith('FabOnDisk:')]
     of = [int(l.split()[-1]) for l in cH if l.startswith('FabOnDisk:')]
@@ -66,5 +66,18 @@ if __name__ == '__main__':
         if dim == 3: prof = a[a.shape[0] // 2, a.shape[1] // 2, :]
         else: prof = a[a.shape[0] // 2, :]
         print(' '.join('%.6e' % x for x in prof))
+    elif mode == 'extrema':
+        p = sys.argv[2]; levels = [int(x) for x in sys.argv[3].split(',')] if len(sys.argv) > 3 else [0]
+        for lev in levels:
+            nm, t, F, dim = read(p, lev)
+            print('%s level %d t = %.6e shape %s (NaN = uncovered)' % (p, lev, t, F.shape[1:]))
+            for i, n in enumerate(nm):
+                a = F[i]; print('  %-14s min %12.5e max %12.5e' % (n, np.nanmin(a), np.nanmax(a)))
+            k = nm.index('density'); a = F[k]; idx = np.unravel_index(np.nanargmin(a), a.shape)
+            print('  min density at (k,j,i) =', idx, ' there:', ' '.join('%s=%.4e' % (n, F[q][idx]) for q, n in enumerate(nm) if n in ('density','pressure','alpha_1','x_velocity','y_velocity','z_velocity','Temp','alpha1_rho1','alpha2_rho2')))
+            vs = [nm.index(v) for v in ('x_velocity','y_velocity','z_velocity') if v in nm]
+            if vs:
+                sp = np.sqrt(sum(F[q]**2 for q in vs)); idx = np.unravel_index(np.nanargmax(sp), sp.shape)
+                print('  max |u| %.4e at (k,j,i) =' % np.nanmax(sp), idx, ' there:', ' '.join('%s=%.4e' % (n, F[q][idx]) for q, n in enumerate(nm) if n in ('density','pressure','alpha_1','Temp')))
     else:
-        sys.exit('mode mirror | diff | axis')
+        sys.exit('mode mirror | diff | axis | extrema')
