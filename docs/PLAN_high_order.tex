@@ -2576,6 +2576,27 @@ follow unchanged.  Counted on the \code{[PS-GUARD]} line:
       Mac at the known lines.
 \end{enumerate}
 
+\paragraph{First form refuted before the record (30 November).}  The
+form above scaled the whole conserved flux vector and all the face's
+fluctuations by the smaller of the two phases' $\theta$.  On the
+order-4 battery (the acceptance table under the order-4 configuration,
+the limiter off against on) it moved B4's velocity error by $+617\,\%$,
+B10's by $+414\,\%$ and B11's rows by $+186$, $+374$ and $+2324\,\%$,
+B2, B7 and B9 by 1 to 24\,\%, the single-phase rows bitwise: a trace
+phase whose face value exceeds its cell average by a few times, which
+happens at every steep trace gradient at a CFL of 0.3, has a small
+$\theta$ of its own, and scaling the host's transport by it throttles
+the flow.  Prediction 3 refuted as written for that form.  The form is
+changed before any further run: each phase's mass flux, its energy
+fluctuations and its stored phase-energy fluxes are scaled by its own
+donor's $\theta_k$, the $\alpha$ fluctuation by the smaller of the two,
+and the mixture slots (density, momentum, total energy) are left as they
+are, their identities with the phase sums restored by the mass and
+phase-energy resyncs that already follow the hydro.  A depleting trace
+then limits only itself.  The prediction for the battery becomes: the
+single-phase rows bitwise, the two-phase rows within 1\,\% but B11 (the
+presence-logic interface) within 5\,\%; falsifier 5 and 20\,\%.
+
 % =====================================================================
 \section{Parked}
 \label{sec:parked}
