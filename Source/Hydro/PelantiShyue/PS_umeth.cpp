@@ -741,6 +741,22 @@ PS_umeth(const Box& bx,
     };
     const int wp_sharpen = ps_wp_sharpen_cached();
 
+    // PSAMR.ps_wp_mass_pos (0): under ps_wp_order=4, 1 = the positivity
+    // limiter of the phase-mass fluxes (docs/PLAN_high_order.pdf follow-up
+    // 27): the face solve on the box grown by one, theta per cell from its
+    // outflow of each phase against its mass over the step, every face of
+    // the box scaled by its donor cell's theta (the conserved flux vector,
+    // the non-conserved fluctuations and the stored phase-energy fluxes).
+    auto ps_wp_mass_pos_cached = []() -> int
+    {
+        static const int cached = []() -> int {
+            const int v = ps_dial_int("ps_wp_mass_pos", 0);
+            if (v != 0 && v != 1) { amrex::Abort("PSAMR.ps_wp_mass_pos must be 0 or 1"); }
+            return v; }();
+        return cached;
+    };
+    const int wp_mass_pos = ps_wp_mass_pos_cached();
+
     // PSAMR.ps_wp_mc (0): under ps_wp_order=4, the McCorquodale-Colella
     // conversions (PS_recon.H; docs/PLAN_high_order.pdf follow-up 12): 1 =
     // the reconstruction's primitive set from the cell's point value,
@@ -911,7 +927,7 @@ PS_umeth(const Box& bx,
             if (wp_order == 4) {
                 amrex::Print() << ", " << (wp_recon == 1 ? "ppm" : "weno5z")
                                << " on the primitive set, contact taper "
-                               << wp_contact_taper << ", sharpen " << wp_sharpen
+                               << wp_contact_taper << ", sharpen " << wp_sharpen << ", mass_pos " << wp_mass_pos
                                << ", conversions " << wp_mc;
             }
             amrex::Print() << "\n";
@@ -1006,11 +1022,13 @@ PS_umeth(const Box& bx,
         //      averages along it (PS_recon.H); the faces of the valid box
         //      read the high edge of the left cell and the low edge of the
         //      right cell.  Three ghost cells are read (five under the
-        //      conversions); numGrow() is 4 (5).
+        //      conversions; four under the limiter, whose edges are on the
+        //      box grown by two); numGrow() is 4 (5).
         //  At ps_wp_mc=2 the edges are needed one cell further out (the
         //  faces grown transversally by one read their transverse
         //  neighbours' edges), and so are the converted averages.
-        const int eg = (mc_l == 2) ? 1 : 0;
+        const bool pos_l = o4 && (wp_mass_pos != 0) && (mc_l != 2);   // the limiter (follow-up 27); the mc=2 instrument path is left as it is
+        const int eg = (mc_l == 2 || pos_l) ? 1 : 0;
         const amrex::Box rbx = amrex::grow(bx, 1 + eg);
         amrex::FArrayBox rq_x_fab;
         if (o4) { rq_x_fab.resize(rbx, PS_RECON::RQ_NCOMP, amrex::The_Async_Arena()); }
@@ -1232,6 +1250,127 @@ PS_umeth(const Box& bx,
             amrex::ParallelFor(zfbx, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
                 back(2, i, j, k, fpzc, flx3, NVAR); back(2, i, j, k, wpzc, wp_fluct_z, pc); });
 #endif
+        } else if (pos_l) {
+            //  The positivity limiter (follow-up 27).  The face solve on the
+            //  faces of the box grown by one, into local stores, so that every
+            //  cell of the grown box has its complete flux set and every face
+            //  of the box both of its cells' theta; a face two boxes share is
+            //  then scaled identically on both sides (the donor's theta is the
+            //  same function of the same fluxes in either box).
+            const amrex::Box gbx = amrex::grow(bx, 1);
+            const amrex::Box gxf = amrex::surroundingNodes(gbx, 0);
+            amrex::FArrayBox fxe_fab(gxf, NVAR, amrex::The_Async_Arena()), wxe_fab(gxf, pc, amrex::The_Async_Arena());
+            auto const& fxe = fxe_fab.array(); auto const& wxe = wxe_fab.array();
+            const amrex::Array4<const Real> src_x(rq_x);
+            amrex::ParallelFor(gxf, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+                ps_wp_face(0, i, j, k, i-1, j, k, src_x, cL0, 0, fxe, wxe, wp_wave_x, store_w, o4, gxf, l_pres); });
+#if (AMREX_SPACEDIM >= 2)
+            const amrex::Box gyf = amrex::surroundingNodes(gbx, 1);
+            amrex::FArrayBox fye_fab(gyf, NVAR, amrex::The_Async_Arena()), wye_fab(gyf, pc, amrex::The_Async_Arena());
+            auto const& fye = fye_fab.array(); auto const& wye = wye_fab.array();
+            const amrex::Array4<const Real> src_y(rq_y);
+            amrex::ParallelFor(gyf, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+                ps_wp_face(1, i, j, k, i, j-1, k, src_y, cL0, 0, fye, wye, wp_wave_y, store_w, o4, gyf, l_pres); });
+#endif
+#if (AMREX_SPACEDIM == 3)
+            const amrex::Box gzf = amrex::surroundingNodes(gbx, 2);
+            amrex::FArrayBox fze_fab(gzf, NVAR, amrex::The_Async_Arena()), wze_fab(gzf, pc, amrex::The_Async_Arena());
+            auto const& fze = fze_fab.array(); auto const& wze = wze_fab.array();
+            const amrex::Array4<const Real> src_z(rq_z);
+            amrex::ParallelFor(gzf, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+                ps_wp_face(2, i, j, k, i, j, k-1, src_z, cL0, 0, fze, wze, wp_wave_z, store_w, o4, gzf, l_pres); });
+#endif
+            //  theta per cell of the grown box: for each phase, the cell's
+            //  mass over dt against its outflow (the positive parts of its
+            //  face fluxes leaving it, per unit length); 1 where no phase
+            //  would be emptied within the step.  Inflows only add mass.
+            amrex::FArrayBox th_fab(gbx, 2, amrex::The_Async_Arena());   // theta per phase
+            auto const& th = th_fab.array();
+            const amrex::Array4<const Real> fxc(fxe);
+#if (AMREX_SPACEDIM >= 2)
+            const amrex::Array4<const Real> fyc(fye);
+#endif
+#if (AMREX_SPACEDIM == 3)
+            const amrex::Array4<const Real> fzc(fze);
+#endif
+            const Real dt_pos = dt_l;
+            amrex::ParallelFor(gbx, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+                const int slots[2] = { UM1RHO1, UM2RHO2 };
+                for (int q = 0; q < 2; ++q) {
+                    const int n = slots[q];
+                    const Real m = uin_arr(i,j,k,n);
+                    Real out = Real(0.0);
+                    out += (amrex::max(Real(0.0), fxc(i+1,j,k,n)) + amrex::max(Real(0.0), -fxc(i,j,k,n))) / dx[0];
+#if (AMREX_SPACEDIM >= 2)
+                    out += (amrex::max(Real(0.0), fyc(i,j+1,k,n)) + amrex::max(Real(0.0), -fyc(i,j,k,n))) / dx[1];
+#endif
+#if (AMREX_SPACEDIM == 3)
+                    out += (amrex::max(Real(0.0), fzc(i,j,k+1,n)) + amrex::max(Real(0.0), -fzc(i,j,k,n))) / dx[2];
+#endif
+                    const Real need = dt_pos * out;
+                    Real theta = Real(1.0);
+                    if (need > Real(0.0)) { theta = (m > Real(0.0)) ? amrex::min(Real(1.0), m / need) : Real(0.0); }
+                    th(i,j,k,q) = theta;
+                }
+            });
+            //  The faces of the box, per phase: the phase's mass flux, its
+            //  energy fluctuations (A- and A+ of UE_k) and its stored
+            //  phase-energy fluxes of the in-cell term scaled by the theta of
+            //  the cell that phase's mass flux leaves (the donor); the alpha
+            //  fluctuation by the smaller of the two (alpha_1 and alpha_2 are
+            //  one transport); the mixture slots (URHO, momentum, UEDEN) left
+            //  as they are, their identities with the phase sums restored by
+            //  the mass and phase-energy resyncs that follow the hydro.  A
+            //  first form scaled the whole flux vector by the smaller theta
+            //  and let a trace phase throttle the host's transport: refuted on
+            //  the order-4 battery (B4 +617 %, B11 +2324 %), 30 Nov 2026.
+            //  Counted on the valid faces and, once per cell, on the valid cells.
+            const amrex::Array4<const Real> thc(th);
+            auto scale_face = [=] AMREX_GPU_DEVICE (int idir, int i, int j, int k,
+                                                    amrex::Array4<const Real> const& fe, amrex::Array4<const Real> const& we,
+                                                    amrex::Array4<Real> const& f, amrex::Array4<Real> const& w) noexcept {
+                const int oi = (idir == 0), oj = (idir == 1), ok = (idir == 2);
+                Real tk[2];
+                const int slots[2] = { UM1RHO1, UM2RHO2 };
+                for (int q = 0; q < 2; ++q) {
+                    const Real mf = fe(i,j,k,slots[q]);
+                    const Real tlo = thc(i-oi,j-oj,k-ok,q), thi = thc(i,j,k,q);
+                    tk[q] = (mf > Real(0.0)) ? tlo : ((mf < Real(0.0)) ? thi : amrex::min(tlo, thi));
+                }
+                for (int n = 0; n < NVAR; ++n) f(i,j,k,n) = fe(i,j,k,n);
+                f(i,j,k,UM1RHO1) = tk[0] * fe(i,j,k,UM1RHO1);
+                f(i,j,k,UM2RHO2) = tk[1] * fe(i,j,k,UM2RHO2);
+                //  The alpha fluctuation follows the present phases only: an
+                //  absent phase (its donor's mass zero, theta 0) has no mass or
+                //  energy to transport, but the volume-fraction jump at its
+                //  front is the contact the mixture transports, and freezing it
+                //  froze every presence front (B9 aborting, B11 +52 %, 30 Nov).
+                const Real m1d = (fe(i,j,k,UM1RHO1) > Real(0.0)) ? uin_arr(i-oi,j-oj,k-ok,UM1RHO1) : uin_arr(i,j,k,UM1RHO1);
+                const Real m2d = (fe(i,j,k,UM2RHO2) > Real(0.0)) ? uin_arr(i-oi,j-oj,k-ok,UM2RHO2) : uin_arr(i,j,k,UM2RHO2);
+                Real ta = Real(1.0);
+                if (m1d > Real(0.0)) ta = amrex::min(ta, tk[0]);
+                if (m2d > Real(0.0)) ta = amrex::min(ta, tk[1]);
+                w(i,j,k,0) = ta * we(i,j,k,0);    w(i,j,k,1) = ta * we(i,j,k,1);          // alpha_1 A-, A+
+                w(i,j,k,2) = tk[0] * we(i,j,k,2); w(i,j,k,3) = tk[0] * we(i,j,k,3);       // UE1 A-, A+
+                w(i,j,k,4) = tk[1] * we(i,j,k,4); w(i,j,k,5) = tk[1] * we(i,j,k,5);       // UE2 A-, A+
+                w(i,j,k,6) = tk[0] * we(i,j,k,6); w(i,j,k,8) = tk[0] * we(i,j,k,8);       // F_1 of the L and R side
+                w(i,j,k,7) = tk[1] * we(i,j,k,7); w(i,j,k,9) = tk[1] * we(i,j,k,9);       // F_2 of the L and R side
+                for (int c = 10; c < 16; ++c) w(i,j,k,c) = we(i,j,k,c);
+                if (ta < Real(1.0)) ps_guard::count_wp_pos_face();
+            };
+            const amrex::Array4<const Real> wxc(wxe);
+            amrex::ParallelFor(xfbx, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept { scale_face(0, i, j, k, fxc, wxc, flx1, wp_fluct_x); });
+#if (AMREX_SPACEDIM >= 2)
+            const amrex::Array4<const Real> wyc(wye);
+            amrex::ParallelFor(yfbx, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept { scale_face(1, i, j, k, fyc, wyc, flx2, wp_fluct_y); });
+#endif
+#if (AMREX_SPACEDIM == 3)
+            const amrex::Array4<const Real> wzc(wze);
+            amrex::ParallelFor(zfbx, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept { scale_face(2, i, j, k, fzc, wzc, flx3, wp_fluct_z); });
+#endif
+            amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+                const Real t = amrex::min(thc(i,j,k,0), thc(i,j,k,1));
+                if (t < Real(1.0)) ps_guard::count_wp_pos_cell(double(t)); });
         } else {
         const amrex::Array4<const Real> src_x = o4 ? amrex::Array4<const Real>(rq_x) : uin_arr;
         amrex::ParallelFor(wxbx,

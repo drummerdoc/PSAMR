@@ -102,6 +102,14 @@ ps_bl_reflux_e               int          1
 # fluctuations back to face averages (term b; two more ghost cells).
 ps_wp_mc                     int          0
 
+# PSAMR.ps_wp_mass_pos (0): under ps_wp_order=4, 1 = the positivity limiter
+# of the phase-mass fluxes (docs/PLAN_high_order.pdf follow-up 27): every
+# face's fluxes and non-conserved fluctuations scaled by the donor cell's
+# theta = min(1, m_k / (dt x outflow)), so no stage removes more of a phase
+# than the cell holds; the face solve on the box grown by one (one more
+# ghost cell).  0 = as before.
+ps_wp_mass_pos               int          0
+
 # React fuel + air -> product
 do_react                     int          0
 

@@ -20,6 +20,7 @@ pp.query("ps_bl_reflux", ps_bl_reflux);
 pp.query("ps_det_reflux", ps_det_reflux);
 pp.query("ps_bl_reflux_e", ps_bl_reflux_e);
 pp.query("ps_wp_mc", ps_wp_mc);
+pp.query("ps_wp_mass_pos", ps_wp_mass_pos);
 pp.query("do_react", do_react);
 pp.query("add_ext_src", add_ext_src);
 pp.query("add_grav_src", add_grav_src);

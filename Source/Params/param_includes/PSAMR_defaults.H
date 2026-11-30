@@ -20,6 +20,7 @@ int PSAMR::ps_bl_reflux = 1;
 int PSAMR::ps_det_reflux = 1;
 int PSAMR::ps_bl_reflux_e = 1;
 int PSAMR::ps_wp_mc = 0;
+int PSAMR::ps_wp_mass_pos = 0;
 int PSAMR::do_react = 0;
 int PSAMR::add_ext_src = 0;
 int PSAMR::add_grav_src = 1;

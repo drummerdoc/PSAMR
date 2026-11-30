@@ -427,6 +427,8 @@ PSAMR::PSAMR_advance (Real time,
             amrex::ParallelDescriptor::ReduceLongSum(rmf_);
             amrex::Long rmb_ = pc.recon_mc_bdry;
             amrex::ParallelDescriptor::ReduceLongSum(rmb_);
+            amrex::Long wpc_ = pc.wp_pos_cells, wpf_ = pc.wp_pos_faces; amrex::Real wpt_ = pc.wp_pos_theta_min;
+            amrex::ParallelDescriptor::ReduceLongSum(wpc_); amrex::ParallelDescriptor::ReduceLongSum(wpf_); amrex::ParallelDescriptor::ReduceRealMin(wpt_);
             amrex::Long pp_ = pc.proj_pt_raw;
             amrex::Real ppr_ = pc.proj_pt_resid;
             amrex::Real ppd_ = pc.proj_pt_dev;
@@ -449,6 +451,7 @@ PSAMR::PSAMR_advance (Real time,
                            << "  lim_wave_noise = " << lz_
                            << "  recon_fallback = " << rf_
                            << "  recon_thinc = " << rt_
+                           << "  wp_pos(cells,faces) = " << wpc_ << "," << wpf_ << "  wp_pos_theta_min = " << wpt_
                            << "  recon_mc_raw = " << rm_
                            << "  recon_mc_face = " << rmf_
                            << "  recon_mc_bdry = " << rmb_

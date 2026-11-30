@@ -167,6 +167,8 @@ inline void  count_lim_face_drop()   { ++ps_counters().lim_face_drop; }
 inline void  count_lim_slot_floor()  { ++ps_counters().lim_slot_floor; }
 inline void  count_lim_wave_noise()  { ++ps_counters().lim_wave_noise; }
 inline void  count_recon_fallback()  { ++ps_counters().recon_fallback; }
+inline void  count_wp_pos_cell(double th) { auto& c = ps_counters(); ++c.wp_pos_cells; if (th < c.wp_pos_theta_min) c.wp_pos_theta_min = th; }
+inline void  count_wp_pos_face()     { ++ps_counters().wp_pos_faces; }
 inline void  count_recon_thinc()     { ++ps_counters().recon_thinc; }
 inline void  count_recon_mc_raw()    { ++ps_counters().recon_mc_raw; }
 inline void  count_recon_mc_face()   { ++ps_counters().recon_mc_face; }
@@ -186,6 +188,8 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void count_lim_face_drop()   noexcept {
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void count_lim_slot_floor()  noexcept {}
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void count_lim_wave_noise()  noexcept {}
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void count_recon_fallback()  noexcept {}
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void count_wp_pos_cell(double) noexcept {}
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void count_wp_pos_face()     noexcept {}
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void count_recon_thinc()     noexcept {}
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void count_recon_mc_raw()    noexcept {}
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void count_recon_mc_face()   noexcept {}

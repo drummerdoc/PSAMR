@@ -541,6 +541,8 @@ PSAMR::numGrow()
   // The reconstructed faces read three cells out of the box grown by one;
   // the average-to-point conversions (PSAMR.ps_wp_mc) one more layer per
   // term (PS_umeth.cpp pass 0).
+  // The limiter (PSAMR.ps_wp_mass_pos, follow-up 27) solves the faces of
+  // the box grown by one, whose edges read four cells out: within the four.
   int ng = 4 + ((ps_wp_mc >= 1) ? 1 : 0) + ((ps_wp_mc >= 2) ? 1 : 0);
 #ifdef AMREX_USE_EB
   // IF MOL     + FRD  then 5
