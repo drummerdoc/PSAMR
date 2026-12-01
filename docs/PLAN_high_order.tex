@@ -2607,6 +2607,122 @@ smaller $\theta$ of the phases \emph{present} in the donor ($m_k > 0$);
 an absent phase's own mass flux is still zeroed, which is the limiter's
 purpose there.  The record below is of this form.
 
+\subsection*{Follow-up 28: a time-step-collapse abort (planned 1 December 2026; scheduled by Marc, 30 November 2026)}
+\label{sec:fu28-plan}
+
+The order-4 production run on the device (\code{docs/PLAN\_jet3d.md}, J4)
+blew up at step 483 and then ran on for 10\,000 further steps at a time
+step collapsed to $4.8\times10^{-12}$\,s, writing 620\,GB of garbage,
+because the validator (host sweeps, too dear on the device) and the
+floating-point trap were both off and nothing else watches the step.
+Nothing in the solver is wrong in the sense rule 2 cares about --- the
+collapse is evidence a state has already gone bad, not the cause --- but
+nothing today turns that evidence into a stop.
+
+\paragraph{The rule.}  After \code{estTimeStep} on a level, compare the
+new $\Delta t$ against the previous one on that level.  Abort when
+$\Delta t_{\mathrm{new}} < \Delta t_{\mathrm{prev}} /
+\code{PSAMR.dt\_collapse\_ratio}$, printing the level, the step, both
+$\Delta t$ values and the index of the cell whose wave speed set the new
+$\Delta t$ (already available from the CFL reduction; no second pass).
+\code{PSAMR.dt\_collapse\_ratio} defaults to 100; 0 disables the check.
+This is a test number, not a solver threshold (rule 1's test clause): a
+physical run changes its time step from one step to the next by at most
+the CFL ratio of the wave speeds, a factor of 2 to 3 even at a shock's
+arrival; a factor of 100 is a blow-up on every deck on record, not a
+derived physical bound, so no derivation beyond that survey is owed.
+
+\paragraph{Implementation.}  One more scalar held alongside the
+subcycling state (the previous level's $\Delta t$ already lives there);
+the comparison and the \code{Abort} are host-side, after the existing
+reduction, and touch no per-cell state (rule 9 is unaffected: nothing
+new enters a kernel).  \code{PSAMR.*} key, force-added to \code{job\_info}
+(rule 20).
+
+\paragraph{Predictions and falsifiers.}
+\begin{enumerate}[nosep]
+\item The 22-run reference set and the battery bitwise at the default
+      (\code{dt\_collapse\_ratio=100}): none of those runs' $\Delta t$
+      series drops by a factor of 100 in one step, so the guard reads
+      and never fires; it writes no state and the \code{Abort} path has
+      no footprint on a run that does not take it.  Falsifier: any digit
+      moves, or the guard fires on a tracked run.
+\item \code{dt\_collapse\_ratio=0} bitwise identical, on every run, to
+      the tree before this follow-up (the check compiles to nothing
+      read, nothing compared).  Falsifier: any difference.
+\item The \code{demo3\_3d\_L4\_o4} log replayed from its step-450
+      checkpoint (follow-up 27's seed) aborts at step 484 under the
+      default --- one step after the collapse the unlimited run showed
+      starting at step 483 --- naming the level, both $\Delta t$ values
+      and the cell follow-up 27 traced to J4b's item (b).  Falsifier:
+      no abort by step 490, or a different cell than the traced one.
+\end{enumerate}
+
+\paragraph{Gate.}  Items 1--2 above (bitwise, inert at 0) plus item 3
+(the replay aborts at the predicted step); no code beyond the guard
+itself until this record is in hand.
+
+\subsection*{Follow-up 29: a device-side failure channel (planned 1 December 2026; scheduled by Marc, 30 November 2026)}
+\label{sec:fu29-plan}
+
+Found while tracing follow-up 28's collapse (J4b): \code{amrex::Abort}
+inside device code compiles to nothing under \code{NDEBUG}, which every
+production device build carries, so the EOS no-root abort and every
+other kernel refusal are no-ops on the device --- a state the host
+refuses with a message runs through on the device with whatever the
+failed query left behind.  Rule 17 (``failures abort; no silent
+floors'') and the fail-loud clause of rule 9 hold on the host only; this
+is the gap follow-up 28's guard is a backstop for, not a fix of.
+
+\paragraph{The rule.}  One error flag per kernel launch, in device
+memory (an \code{int} in \code{The\_Arena}), zeroed before each sweep or
+stage.  Every kernel-side refusal (\code{ps\_eos\_noroot}, the face
+solve's edge refusal, every other site the no-root instrument of
+follow-up 27 already names) writes to it by atomic min of a packed word
+--- the failing cell's global linear index in the high bits, the cause
+code in the low bits --- so the flag always holds the \emph{first} cell
+by a fixed enumeration, independent of warp or stream scheduling order:
+\code{atomicMin} is itself a deterministic reduction (order-independent
+in its result), so this is the diagnostic use rule 9 allows, not the
+cross-cell reduction in the solution path it forbids --- the flag is
+read, never fed back into a kernel's own arithmetic.  A second, ordinary
+atomic counter per cause (also order-independent as a sum) gives the
+count the host message reports.  The host reads both after every sweep
+and stage (an existing synchronisation point) and turns a nonzero flag
+into the host's own \code{Abort}, decoding the cause and the cell.
+
+\paragraph{Implementation.}  The cause codes reuse the caller-naming
+scheme follow-up 27's instrument already added to \code{hem::hem\_diag}
+(ctoprim, the face solve by direction and edge, the floors, the
+relaxation sweeps, the corridor projection), so the device message and
+the host's existing host-only trace line name the same things.  No new
+per-cell state, no change to any fold or guard's own decision --- only
+a sideband recording that one already fired.
+
+\paragraph{Predictions and falsifiers.}
+\begin{enumerate}[nosep]
+\item The 22-run reference set and the battery bitwise with the flag
+      wired in: it is written only on a kernel refusal, and none of
+      those runs has one.  Falsifier: any digit moves.
+\item A deliberately corrupted cell (follow-up 27/J4b's seed state, or
+      a synthetic poisoned restart) aborts at the same step and the same
+      operator (the order-4 face solve's EOS no-root) on the device as
+      it already does on the host, naming the same cell and the same
+      cause code the host's trace line gives.  Falsifier: a different
+      step, operator or cell, or no abort (the device run continues).
+\item The device-against-host comparison lines on record (the tube and
+      XC2D GPU-parity figures) unchanged: this follow-up adds a failure
+      path and touches nothing on a run that does not fail.  Falsifier:
+      any of those lines moves.
+\item Cost: one zero and one compare per launch; within 0.5\,\% of the
+      launch's own time.  Falsifier: above 1\,\%.
+\end{enumerate}
+
+\paragraph{Gate.}  Items 1, 3 and 4 above, plus item 2 (the corrupted-cell
+replay aborts identically on host and device); run after follow-up 28,
+since the collapse guard is what first exposed the gap this closes, and
+before either is relied on to defend an unattended production run.
+
 % =====================================================================
 \section{Parked}
 \label{sec:parked}
