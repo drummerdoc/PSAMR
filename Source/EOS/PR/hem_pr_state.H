@@ -131,12 +131,20 @@ ps_eos_noroot(const char* what, double rho, double e,
     ))
     AMREX_IF_ON_HOST((
     amrex::AllPrint() << "\n[PS-EOS] NO ROOT -- this (rho,e) is not a state.\n"
+#if !defined(AMREX_USE_GPU)
         << "  caller's cell (i,j,k) = (" << hem_diag::cell[0] << "," << hem_diag::cell[1] << "," << hem_diag::cell[2] << ")  level " << hem_diag::cell[3] << "  (-1 = unset)\n"
         << "  set by: " << hem_diag::site
         << (hem_diag::extra[0] >= 0 ? (hem_diag::extra[1] == 0 ? " -- direction " : " -- direction ") : "")
         << (hem_diag::extra[0] >= 0 ? std::to_string(hem_diag::extra[0]) : std::string(""))
         << (hem_diag::extra[0] >= 0 ? (hem_diag::extra[1] == 0 ? ", the LEFT edge (the high edge of the cell one lower along the direction); (i,j,k) is the face's nodal index" : ", the RIGHT edge (the low edge of the cell (i,j,k)); (i,j,k) is the face's nodal index") : "")
         << "\n"
+#else
+        //  The host pass of a GPU build (AMREX_USE_GPU, RDC) compiles this
+        //  branch too, but hem_diag is a host-only instrument (not declared
+        //  here, above) and the host side of a device build never calls
+        //  ps_eos_noroot through a path that set it, so there is no cell to
+        //  name; the message below still gives rho, e and the branch.
+#endif
                    << "  " << what << "\n"
                    << "  rho = " << rho << " kg/m^3    e = " << e << " J/kg"
                    << "    branch = " << (phase == 1 ? "LIQUID" : "VAPOR") << "\n"
