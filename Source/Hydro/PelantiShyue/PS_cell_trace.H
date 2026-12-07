@@ -55,6 +55,9 @@ inline void ps_cell_trace(const amrex::MultiFab& S, int level, int step, const c
 #if (AMREX_SPACEDIM >= 2)
         const amrex::Real uy = sa(iv, UMY) / rho; ke += amrex::Real(0.5) * uy * uy;
 #endif
+#if (AMREX_SPACEDIM == 3)
+        const amrex::Real uz = sa(iv, UMZ) / rho; ke += amrex::Real(0.5) * uz * uz;
+#endif
         const amrex::Real e1 = (m1 > 0.0) ? sa(iv, UE1) / m1 - ke : 0.0;
         const amrex::Real e2 = (m2 > 0.0) ? sa(iv, UE2) / m2 - ke : 0.0;
         amrex::AllPrint() << std::setprecision(9) << "[CELL-TRACE] step " << step << " " << label
