@@ -2734,6 +2734,61 @@ replay aborts identically on host and device); run after follow-up 28,
 since the collapse guard is what first exposed the gap this closes, and
 before either is relied on to defend an unattended production run.
 
+\paragraph{Built (7 December 2026; Option A, Marc), commit \code{e8191ffd}.}
+\code{Source/Utils/hem\_devfail.\{H,cpp\}}.  The design differs from the
+rule above in where the cell comes from: \code{ps\_eos\_noroot} is given
+$(\rho, e)$ only, so the 12 GPU-relevant per-cell driver sites
+(ctoprim, the face solve's two edges, the floors, the relaxation, the
+corridor projection) open a scoped marker that writes the cell, the
+site, and for the face solve the direction and edge into a per-thread
+slot indexed by the thread's hardware position (SM, warp, lane);
+\code{ps\_eos\_noroot} on the device reads its thread's slot and takes
+the atomic minimum of a packed (k, j, i, site, direction, edge, cause)
+word, counts per cause, and keeps the first 64 refusals with their
+$(\rho, e)$.  The host reads the record at the \code{diag\_mass} points
+(A, A2, B, C, D) and after each RK hydro stage, and aborts with a
+\code{[PS-DEVFAIL]} message.  CUDA only; needs relocatable device code
+(the AMReX default for CUDA).  Host builds compile it to nothing.
+Gate item 1, Mac: the reference cycle bitwise identical to ref
+(\code{refs/cycle\_fu29.log}).
+
+\paragraph{First device build (7 December 2026, peart).}  A clean
+\code{e8191ffd} did not compile on the device: since the 30 November
+instrument (\code{1a4647bc}) \code{ps\_eos\_noroot}'s host branch reads
+the host-only cell slot \code{hem\_diag}, which is not declared in GPU
+builds, and the host pass of a CUDA build compiles that branch too.
+Every device build since then carried Marc's uncommitted guard;
+committed alone as \code{ec6e66ab} (the preprocessed header of a host
+build identical token for token with and without it).  The first build
+attempt at \code{-j32} was killed by the kernel for memory: the device
+assembler (\code{ptxas}) for \code{PSAMR\_advance.cpp} alone held 45\,GB
+of peart's 122\,GB.  Rebuilt at \code{-j8} in 55 minutes.  Whether the
+markers enlarged that file's device code is a question for gate item 4
+(cost), not yet measured.
+
+\paragraph{The device replay of the J5 event (7 December 2026, peart),
+read.}  From \code{chk\_c101422} with the original's ten settings
+(follow-up 31).  Predictions, stated before the run: (1) it compiles;
+(2) the $\Delta t$ lines repeat the original's through step 1423;
+(3) the run aborts with \code{[PS-DEVFAIL]} during step 1423 or 1424
+in a cell under level-0 cells $i = 22$--$24$, $j = 33$--$36$,
+$k = 22$--$24$, naming the operator and the cause.  \emph{All three
+hold.}  Every $\Delta t$ line up to the abort equals the original's and
+the Mac host run's (C2) to every printed digit, step 1424's
+$6.844974944\times10^{-6}$\,s included.  The abort comes in level-0
+step 1424, level-2 substep 5694 (the second of the step's first
+level-1 substep), at the check after hydro stage 1: 25 refusals, all
+``$e$ below the coldest reachable state on the branch''.  The first by
+(k, j, i) is level-2 cell $(96,140,94)$, under level-0 cell
+$(24,35,23)$, the event cell of C2's comparison, refused by ctoprim on
+the cell's own state, vapour branch, $\rho_2 = 42.8107$\,kg/m$^3$,
+$e_2 = -128\,733$\,J/kg; the rest are ctoprim again and the face solves
+that read the same cell (direction 0 and 1, the right edge;
+$e = -76\,172$\,J/kg on one).  The device failure channel does what it
+was built for: the refusal that ran on silently in C1 now stops the run
+in the substep and names the cell.  Gate items 2 (as this replay, not a
+synthetic poisoned cell), 3 and 4 are not yet run.
+
 \subsection*{Follow-up 30: chaotic bistability of the order-4 jet-orifice blow-up (found 4 December 2026)}
 \label{sec:fu30-chaotic}
 
@@ -3067,6 +3122,47 @@ already in the event cell at step 1423 may be an earlier, milder case of
 the same thing.  Next, Marc's word (7 December 2026): build follow-up 29,
 the device failure channel, and replay \code{chk\_c101422} on the device
 under it; its prediction 2 is this case.
+
+\paragraph{C3, the device replay under follow-up 29 (7 December 2026,
+peart), read.}  The record is in follow-up 29's section: the device
+refuses, in level-0 step 1424, level-2 substep 5694, hydro stage 1,
+ctoprim on level-2 cell $(96,140,94)$ (under $(24,35,23)$), vapour
+branch, $\rho_2 = 42.81$\,kg/m$^3$, $e_2 = -128\,733$\,J/kg, below the
+branch's coldest reachable state.  The reading above (a device-only
+refusal that runs on) is now shown for this step.
+
+\paragraph{Where the cell sits.}  The step-1423 plotfile's level-2 boxes
+(no regrid before step 1424's end): the cell is valid, on the low-$i$
+face of box $(96..127, 128..159, 80..111)$.  No level-2 box covers its
+low-$i$ neighbour $(95,140,94)$ (the nearest is two cells off in $k$),
+so that neighbour is a ghost cell filled from level 1 by the
+coarse-fine interpolation (\code{quartic\_limited}); it lies under
+level-0 cell $(23,35,23)$, the neighbour C2 found at the 1000\,Pa floor
+on the device.
+
+\paragraph{What it narrows.}  Under \code{ps\_strang=1} a substep runs
+the half-step reaction on the old data (checks A, A2, B, C, D), then the
+ghost fill (\code{expand\_state}), then the hydro stages, ctoprim first.
+All five reaction checks of substep 5694 passed, and the ghost fill does
+not write a valid cell, so ctoprim refused the state the pre-hydro half
+reaction left.  Either an operator of the reaction wrote that state
+without querying the vapour branch on it, or it queried it through a
+non-aborting path the channel does not see.  The channel names the first
+refusal, not the operator that wrote the state.
+
+\paragraph{Next, D1 (Marc's go, 7 December 2026).}  Make the cell tracer
+(\code{ps\_trace\_cell}, follow-up 24) work in device builds (it reads
+the state from host memory and is compiled out there now): copy the one
+cell's components to the host, read only, inert without the dial.  Then
+a device replay from \code{chk\_c101422} with the trace on level-2 cell
+$(96,140,94)$ and two cells either side along $i$.  Prediction: the
+cell's $e_2$ is ordinary through the end of substep 5693 and falls to
+$-128\,733$\,J/kg at one labelled point of substep 5694's pre-hydro half
+reaction, which names the operator.  Falsifier: it is already that low at
+the end of substep 5693 or earlier, which moves the search back.  GPU
+implications: a device-to-host copy of one cell's components at each
+labelled point, only with the dial set; no value any kernel computes
+changes.
 
 % =====================================================================
 \section{Parked}
