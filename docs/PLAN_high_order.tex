@@ -2987,6 +2987,46 @@ is not evidence that the host cannot reproduce the event.
 GPU implications: none from this record; C1 is one short device run on
 the existing build, C2 a Mac run.  No code change.
 
+\paragraph{C1, read (7 December 2026, peart).}  Run from
+\code{chk\_faith01420} to step 1426, a plotfile every step, checkpoints
+at 1422, 1424 and 1426.  Its $\Delta t$ lines for steps 1421--1426 equal
+the original's to every printed digit.  The plotfiles were scanned box
+by box on every level (\code{Exec/CO2\_PipeBreak/pf\_bad\_cells.py}, new,
+untracked).  Steps 1420--1423 have no cell above 1000\,K or
+$10^7$\,Pa and no value that is not finite.  Step 1424 has them on all
+three levels, under level-0 cells $i = 22$--$24$, $j = 33$--$36$,
+$k = 22$--$24$: up to 5000\,K, 3--6$\times10^7$\,Pa, $\alpha_1$ at 0
+or 1.  The prediction holds on the $\Delta t$, the step and the place.
+Its ``on level 2'' clause cannot be read from these files: a plotfile
+is written after the fine levels are averaged down, so every level of
+the step-1424 plotfile already carries the damage.  Which level and
+which substep go bad first is C2's question.
+
+\paragraph{A standing floor population (open, separate).}  The scan's
+first criterion, liquid at the temperature floor, was the wrong marker
+for this event: the clean step-1420 plotfile already has about 35\,000
+level-2 cells (600 on level 0, out to $i = 67$) at exactly 216.592\,K,
+with $\alpha_1$ of 0.004--0.02 and pressures of 0.7--1.6\,MPa, and the
+count hardly changes through step 1423.  It is a population across the
+jet's expansion that predates the event.  It is suspect in its own
+right: at the triple-point temperature the saturation pressure is
+0.52\,MPa, not 1\,MPa.  Not pursued here; recorded for a later item.
+
+\paragraph{C2, planned (7 December 2026).}  A Mac host restart from
+\code{chk\_c101422}, two level-0 steps before the event, to step 1425,
+with the faithful settings and a plotfile every step.  The build is
+\code{PSAMR3d.llvm.MPI.PS.PR.ex} of 3 December, built one minute after
+the last of the uncommitted source changes (follow-up 28's guard and the
+host-side no-root aborts), so it carries them; the inputs file is the
+same file as peart's (same checksum).  32 ranks, not one: on the host the
+box layout changes round-off only, and one rank on this problem would
+take hours.  Prediction: the host stops during step 1424 with a no-root
+message in a cell under level-0 cells $i = 22$--$24$, $j = 33$--$36$,
+$k = 22$--$24$, and the message names the operator, the level and the
+substep.  Falsifier: step 1424 completes on the host with no hot cell
+(the cause is then in a device-only path), or the stop comes elsewhere
+or at another step.  GPU implications: none; a Mac run, no code change.
+
 % =====================================================================
 \section{Parked}
 \label{sec:parked}
