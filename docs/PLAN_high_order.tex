@@ -2794,6 +2794,100 @@ sharpness gains.  Bears directly on whether the order-4 configuration,
 as currently built, is usable on a problem with phase nucleation in a
 sheared region: not yet.  \code{docs/FUTURE\_WORK.md} \S0 item 15.
 
+\subsection*{Follow-up 31: the trigger rate of the jet-orifice blow-up (planned 7 December 2026; Marc's word)}
+\label{sec:fu31-plan}
+
+Follow-up 30's thread (a).  No code change and no rebuild: every run
+below uses the original binary (\code{PSAMR3d.gnu.TPROF.MPI.CUDA.PS.PR.ex}
+in \code{demo3\_3d\_L4\_m6\_o4\_gpu\_full}) and the deck, overrides and
+rank count of follow-up 30's two restarts, on peart.
+
+\paragraph{The premise to test first.}  Follow-up 30 compared each
+device restart with the original run, never the two restarts with each
+other.  The original did not restart from \code{chk\_gpufull01400}: it
+ran through step 1400 and wrote that checkpoint on its way.  Its
+difference from the restarts therefore has two explanations: device
+floating-point order (follow-up 30's reading), or a deterministic
+difference between a restart and a continuation (state the checkpoint
+does not carry).  The AMReX regrid counter is not that state: it is
+written to the checkpoint header and read back.  A batch of restarts
+measures a rate only under the first explanation; under the second every
+restart repeats one outcome.  So step A reads the data already on disk
+before step B spends any device time.
+
+\paragraph{Step A: the existing runs, compared (no runs).}
+\begin{enumerate}[nosep]
+\item The binaries in \code{gpu\_full} and \code{gpu\_seed} by checksum;
+      the parameter lists in the \code{job\_info} of
+      \code{plt\_gpufull01450}, \code{plt\_seed01450} and
+      \code{plt\_seed201460}, diffed.
+\item The $\Delta t$ lines of steps 1401--1460 in \code{run.log}
+      (original), \code{run\_seed.log} and \code{run\_seed2.log}, side by
+      side.
+\item The two restarts at their common plotfile steps (1420, 1440,
+      1460): the level data files compared byte for byte, on all three
+      levels; where they differ, the size and place of the difference
+      from \code{pf\_level\_diff.py} and \code{pf\_level\_diff\_boxed.py}.
+\end{enumerate}
+
+\paragraph{Step A predictions and falsifiers.}
+\begin{enumerate}[nosep]
+\item[A1.] The binaries are identical, and the parameter lists differ
+      only in the plotfile and checkpoint names and intervals.
+      Falsifier: any other difference; it becomes the first suspect.
+\item[A2.] The two restarts are not byte-identical at step 1420, and
+      their difference is larger at 1460 than at 1420.  Falsifier:
+      byte-identical at all three steps.  Then device restarts are
+      repeatable, follow-up 30's attribution to device floating-point
+      order is refuted, and step B is replaced by a continuation test:
+      two runs from \code{chk\_gpufull01300} through step 1460 with the
+      original's intervals, which asks whether a run passing through
+      step 1400 behaves differently from one restarted there.
+\item[A3.] The original's $\Delta t$ agrees with the restarts' for the
+      first steps after 1400 and then departs at round-off level.
+      Falsifier: a difference beyond round-off at step 1401, which
+      points at the restart itself.
+\end{enumerate}
+
+\paragraph{Step B: the batch (run only if A2 holds).}  Ten restarts from
+\code{chk\_gpufull01400}, one after another on one device, from one
+background script, each to \code{max\_step=1600} with
+\code{amr.plot\_int=25} and no checkpoints; nothing else changed.  The
+original corrupted between steps 1400 and 1450, so 1600 leaves room for
+a later trigger.  About 20--25 minutes a run, 4--5 hours in all.  A run
+counts as blown up when any plotfile on any level shows a cell with
+$\alpha_1$ exactly 0 or 1 at $T = 216.592$\,K, or any cell above
+1000\,K, or its log shows $\Delta t$ falling by more than a factor of
+100 in one step.  Ten runs tell a rate near one in three from zero: at
+one in three, ten clean runs in a row has a chance near 2\,\%.
+
+\paragraph{Step B predictions and falsifiers.}
+\begin{enumerate}[nosep]
+\item[B1.] At least one run blows up and at least one survives.
+      Falsifier: 0 of 10 (the original's blow-up then becomes a
+      restart-against-continuation question and the continuation test
+      of A2 runs), or 10 of 10 (contradicts the two clean restarts on
+      record; something changed on the machine).
+\item[B2.] Every blow-up first shows between steps 1400 and 1450, in
+      the level-0 patch $i = 19$--$28$, $j = 32$--$39$, $k = 19$--$27$.
+      Falsifier: another time or place; the margin is then thin in
+      general, not at this one nucleation event.
+\item[B3.] Measurement only, for follow-up 30's thread on the source:
+      for each pair of clean runs, the largest difference at steps 1425
+      and 1450, over the domain and outside the patch.
+\end{enumerate}
+
+\paragraph{GPU implications.}  The whole follow-up is a device
+experiment on the existing build: no source change, so no effect on
+the Mac builds, the 22-run reference set, the battery or any device
+parity line on record.  It holds peart's device for about five hours;
+\code{nvidia-smi} and the free disk are checked before the batch starts.
+
+\paragraph{Gate.}  Step A before step B.  The record goes to this
+section, \code{docs/FUTURE\_WORK.md} \S0 item 15 and
+\code{docs/PLAN\_jet3d.md} \S7.  No code from follow-up 30's thread (b)
+until the rate or the continuation test is on record.
+
 % =====================================================================
 \section{Parked}
 \label{sec:parked}
