@@ -2794,6 +2794,14 @@ sharpness gains.  Bears directly on whether the order-4 configuration,
 as currently built, is usable on a problem with phase nucleation in a
 sheared region: not yet.  \code{docs/FUTURE\_WORK.md} \S0 item 15.
 
+\paragraph{Withdrawn (7 December 2026).}  The finding above is
+withdrawn: the two device restarts it rests on did not run the original's
+scheme.  They were launched without the original's command-line
+settings and ran the deck's order-2 defaults from the order-4
+checkpoint.  A restart with the original's settings repeats the
+original's blow-up to every printed digit.  Follow-up 31 below has the
+record.
+
 \subsection*{Follow-up 31: the trigger rate of the jet-orifice blow-up (planned 7 December 2026; Marc's word)}
 \label{sec:fu31-plan}
 
@@ -2887,6 +2895,97 @@ parity line on record.  It holds peart's device for about five hours;
 section, \code{docs/FUTURE\_WORK.md} \S0 item 15 and
 \code{docs/PLAN\_jet3d.md} \S7.  No code from follow-up 30's thread (b)
 until the rate or the continuation test is on record.
+
+\paragraph{Step A, read (7 December 2026, peart).}
+\begin{enumerate}[nosep]
+\item[A1.] Refuted, and not in the way its falsifier foresaw.  The
+      binaries have the same checksum and the two run folders hold the
+      same inputs file, but the parameter lists differ in the scheme
+      itself.  The original ran \code{ps\_wp\_order=4},
+      \code{rk\_order=3}, \code{ps\_wp\_mass\_pos=1},
+      \code{ps\_x3f\_order=2}, \code{ps\_rk\_project=1},
+      \code{ps\_strang=1}, \code{do\_mol=1},
+      \code{cf\_interp=quartic\_limited}, \code{ps\_mu=0.2} and
+      \code{geometry.prob\_hi = 4.0 1.0 1.0}, all given on its command
+      line; the two restarts were launched with only \code{amr.n\_cell}
+      and \code{stop\_time} added, so they ran the inputs file's
+      defaults: order 2, \code{rk\_order=2}, no mass-positivity limiter,
+      \code{cf\_interp=cons} and \code{ps\_mu=2.0}.  Follow-up 30's
+      ``clean restarts'' were order-2 runs from an order-4 checkpoint and
+      say nothing about the order-4 run.
+\item[A2.] Refuted.  The two restarts are byte-identical on all three
+      levels, grids and data, at steps 1420, 1440 and 1460, and their
+      $\Delta t$ lines agree to every printed digit through step 1460.
+      Device restarts of this deck are repeatable, with
+      \code{ps\_det\_reflux=1}.
+\item[A3.] Refuted, for the reason A1 found: the original's $\Delta t$
+      equals the restarts' at step 1401 (it is the checkpoint's) and
+      differs in the third digit from step 1402, a different scheme
+      rather than round-off.  The original's log also dates the event:
+      $\Delta t$ falls from $6.84\times10^{-6}$ to $9.80\times10^{-7}$\,s,
+      a factor of 7, at step 1425.
+\end{enumerate}
+The folder \code{demo3\_3d\_L4\_m6\_o4\_poslim\_test} that the original
+restarted from no longer exists on peart, and no record of the
+original's launch line survives; the faithful settings below are read
+from the original's \code{job\_info}.  Step B is not run.
+
+\paragraph{The faithful restart (7 December 2026, peart).}  Prediction,
+stated before the run (in the session, not yet committed here; the run
+went ahead before this record was written): a restart from
+\code{chk\_gpufull01400} with the original's settings matches the
+original's $\Delta t$ to every printed digit from step 1402 and shows the
+factor-7 fall at step 1425.  Falsifier: any difference before step 1425.
+Run as \code{demo3\_3d\_L4\_m6\_o4\_gpu\_faith}, the same binary, one
+rank, the ten scheme settings above plus
+\code{amrex.the\_arena\_init\_size=24000000000}, to step 1430, plotfiles
+every 5 steps, a checkpoint at 1420 (\code{chk\_faith01420}).
+
+\emph{Result: the prediction holds.}  Every level-0 step line from 1401
+to 1429 agrees with the original's to every printed digit, the fall at
+1425 included; the only differences are the step-1400 line a restart
+does not print and the regrid line at the last step.  The level-0 diff
+between steps 1420 and 1430 puts the damage in
+$i = 21$--$26$, $j = 33$--$37$, $k = 21$--$25$, inside the patch
+follow-up 30 found, with its signature: liquid at exactly 216.592\,K,
+$\alpha_1$ jumping (one cell from 0.004 to 1, many from below $10^{-3}$
+to 0.05--0.19), neighbouring cells at 3900--4900\,K, pressures to
+$5.2\times10^7$\,Pa against $2\times10^6$, phase energies to $10^{21}$
+and NaN.
+
+\paragraph{What this establishes.}  The jet-orifice blow-up is a
+deterministic function of the checkpoint and the settings: a restart
+reproduces it exactly, so a restart is equivalent to the continuation
+and the continuation test is not needed.  It is a defect to be traced,
+in the way J4b's was, not a matter of round-off or of device
+nondeterminism; follow-up 30's finding is withdrawn and step B's rate is
+not a meaningful quantity.  Follow-up 30's host restart (32 Mac ranks)
+very likely ran without the original's settings as well; its divergence
+is not evidence that the host cannot reproduce the event.
+
+\paragraph{Next: locate the first bad cell (planned, not run).}
+\begin{enumerate}[nosep]
+\item[C1.] A device restart from \code{chk\_faith01420} with the same
+      settings to step 1426, a plotfile every step.  Prediction: the
+      $\Delta t$ lines repeat the original's, and the first plotfile
+      with a cell outside the physical range (above 1000\,K, or liquid
+      at 216.592\,K with $\alpha_1$ above $10^{-2}$) is step 1424 or
+      1425, on level 2, inside the patch.  Falsifier: a different
+      $\Delta t$, or the first bad cell outside the patch or before
+      step 1423.
+\item[C2.] A host restart from \code{chk\_faith01420} with the same
+      settings, the Mac \code{llvm} build with the uncommitted host-side
+      no-root aborts, on one rank so its boxes are the device run's.
+      Prediction: the host differs from the device in round-off only,
+      which five steps do not amplify past the event, so it fails at
+      step 1425 too, and its no-root abort (or the cell tracer,
+      \code{ps\_trace\_cell}, on the first bad cell C1 names) names the
+      operator that first writes the bad state.  Falsifier: the host run
+      passes step 1430 clean, which would put the event's cause in a
+      device-only path.
+\end{enumerate}
+GPU implications: none from this record; C1 is one short device run on
+the existing build, C2 a Mac run.  No code change.
 
 % =====================================================================
 \section{Parked}
