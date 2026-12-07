@@ -2662,6 +2662,17 @@ new enters a kernel).  \code{PSAMR.*} key, force-added to \code{job\_info}
 (the replay aborts at the predicted step); no code beyond the guard
 itself until this record is in hand.
 
+\paragraph{Verified in the field (4 December 2026).}  J5's order-4 run
+(follow-up 30 below) collapsed unguarded to $1.6\times10^{-220}$\,s by
+step 1800, caught only by an external watchdog poll.  Restarted under
+the guard at its default (\code{dt\_collapse\_ratio=100}), the same
+collapse aborts within seconds of its onset, printing the level, the
+step, both $\Delta t$ values and a full multi-cell locator naming every
+cell past the no-root band --- exactly the behaviour the rule specifies,
+on the real failure it was built for rather than only a replay.  Code
+uncommitted (\code{Source/PSAMR.cpp},
+\code{Source/Params/param\_includes/PSAMR\_defaults.H}).
+
 \subsection*{Follow-up 29: a device-side failure channel (planned 1 December 2026; scheduled by Marc, 30 November 2026)}
 \label{sec:fu29-plan}
 
@@ -2722,6 +2733,66 @@ a sideband recording that one already fired.
 replay aborts identically on host and device); run after follow-up 28,
 since the collapse guard is what first exposed the gap this closes, and
 before either is relied on to defend an unattended production run.
+
+\subsection*{Follow-up 30: chaotic bistability of the order-4 jet-orifice blow-up (found 4 December 2026)}
+\label{sec:fu30-chaotic}
+
+J5 (\code{docs/PLAN\_jet3d.md} \S7), the production mode-6 comparison at
+both orders, ran its order-4 half (\code{demo3\_3d\_L4\_m6\_o4}, device,
+one rank, follow-up 27's \code{ps\_wp\_mass\_pos=1}) past J4's step-483
+failure and past J4b's traced seed cell, which the limiter and mode 6
+were each built to survive.  It blew up anyway, later: a level-0
+plotfile diff between steps 1400 (clean) and 1450 shows dozens of cells
+corrupted in one contiguous patch near the jet orifice, several snapped
+to full phase purity, every liquid-pure cell pinned at exactly
+216.592\,K (\code{ps\_temp\_floor}, CO$_2$'s triple point), the
+complementary cells at 2800--5000\,K and up to $6.5\times10^7$\,Pa
+against a physical 280\,K and $2\times10^6$\,Pa.  By step 1800 the time
+step had collapsed to $1.6\times10^{-220}$\,s, caught only by an
+external watchdog poll (follow-up 28 did not yet exist when this run
+started).
+
+\paragraph{Not reproducible by restart.}  A host restart from the
+pre-event checkpoint (\code{chk\_gpufull01400}, 32 Mac ranks, cell-traced
+at the traced cell's level-0 projection) showed none of it through step
+1451: a different rank count and box decomposition diverges the
+trajectory before the event, so a host restart cannot bisect this one.
+A \emph{device} restart --- the identical CUDA binary, the identical
+single rank, the identical decomposition, from the same checkpoint ---
+also reproduced none of it: clean at 5-step plotfile cadence through
+step 1460, then clean a second time all the way to step 2000 (the
+time step a healthy $7.5\times10^{-6}$\,s throughout), past the exact
+step (1800) where the original run's own continuation had already
+collapsed to $1.6\times10^{-220}$\,s.
+
+\paragraph{The finding.}  Identical binary, identical checkpoint state,
+identical rank count and decomposition, opposite outcomes on three
+independent trajectories (the original, and two restarts): the only
+thing that can differ between two such device runs is kernel-level
+floating-point order (device atomics and reductions are not run-to-run
+deterministic).  \code{PSAMR.ps\_det\_reflux=1} (follow-up 10's fix for
+the two-level GPU spread) is the default and was active throughout, so
+this is a \emph{different}, so far unidentified, source of device
+nondeterminism.  The blow-up is therefore not a fixed function of the
+checkpoint state and the code: it is a chaotic trigger, round-off-level
+noise alone deciding whether the run survives or collapses near this
+phase-vanishing event in the resolved jet-orifice shear layer.  This is
+a different class of defect from J4b's (a)/(b) (rule 2's sense):
+those reproduced deterministically from a checkpoint, every time, on
+the host; this one a faithful restart could not reproduce once in 1460
+attempted steps.
+
+\paragraph{Open.}  The mechanism by which the order-4 reconstruction
+paired with the mass-positivity limiter narrows the stability margin
+near a vanishing phase in a sheared region to below round-off.  Two
+threads worth pulling, neither started: (a) a batch of further
+independent device restarts from the same checkpoint, to read a
+trigger rate rather than a single data point; (b) whether a more
+dissipative treatment near full-phase vanishing (a wider floor band, a
+softer limiter) widens the margin, traded against follow-up 27's
+sharpness gains.  Bears directly on whether the order-4 configuration,
+as currently built, is usable on a problem with phase nucleation in a
+sheared region: not yet.  \code{docs/FUTURE\_WORK.md} \S0 item 15.
 
 % =====================================================================
 \section{Parked}
