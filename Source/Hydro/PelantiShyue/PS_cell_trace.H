@@ -5,8 +5,8 @@
 //  PSAMR.ps_trace_cell = i j k, PSAMR.ps_trace_level = 0).  Called from
 //  the stage loop (PSAMR_advance.cpp) and from the coarse-fine sequence
 //  (PSAMR.cpp: after the reflux, after the average-down, around the
-//  regrid pass).  Host builds only; reads only; inert when the dial is
-//  absent.
+//  regrid pass).  Host and device builds (device since follow-up 31,
+//  D1); reads only; inert when the dial is absent.
 // =====================================================================
 #include <AMReX_MultiFab.H>
 #include <AMReX_ParmParse.H>
@@ -39,32 +39,59 @@ inline bool ps_trace_cell_on(int level) { return ps_trace_cell_iv()[0] > -100000
 
 inline void ps_cell_trace(const amrex::MultiFab& S, int level, int step, const char* label)
 {
-#if defined(USE_PS_HYDRO) && !defined(AMREX_USE_GPU)
+#if defined(USE_PS_HYDRO)
     if (!ps_trace_cell_on(level)) return;
+#if defined(AMREX_USE_GPU)
+    //  Device builds (follow-up 31, D1): the state lives in device memory;
+    //  wait for the kernels that write it, then copy the cell's components
+    //  to the host one at a time.  Only with the dial set.
+    amrex::Gpu::streamSynchronizeAll();
+#endif
     const amrex::IntVect& iv0 = ps_trace_cell_iv();
     const int ld = ps_trace_line_dir(), ln = (ld >= 0 && ld < AMREX_SPACEDIM) ? ps_trace_line_n() : 0;
     for (int off = -ln; off <= ln; ++off) {
     amrex::IntVect iv = iv0; if (ln > 0) iv[ld] += off;
+    //  Pass 0: the cell where it is valid (every such box).  Pass 1, only
+    //  if no box has it valid: the first box whose ghost cells hold it,
+    //  marked "ghost" (a coarse-fine ghost when S has ghost cells, e.g.
+    //  Sborder; nothing when S has none).
+    bool found = false;
+    for (int pass = 0; pass < 2 && !found; ++pass) {
     for (amrex::MFIter mfi(S); mfi.isValid(); ++mfi) {
-        if (!mfi.validbox().contains(iv)) continue;
+        const amrex::Box b = (pass == 0) ? mfi.validbox() : mfi.fabbox();
+        if (!b.contains(iv)) continue;
         auto const& sa = S.const_array(mfi);
-        const amrex::Real a1 = sa(iv, UALPHA1), m1 = sa(iv, UM1RHO1), m2 = sa(iv, UM2RHO2);
-        const amrex::Real rho = sa(iv, URHO);
-        const amrex::Real ux = sa(iv, UMX) / rho;
+        const amrex::Dim3 d = iv.dim3();
+        auto get = [&](int n) -> amrex::Real {
+#if defined(AMREX_USE_GPU)
+            amrex::Real v;
+            amrex::Gpu::dtoh_memcpy(&v, sa.ptr(d.x, d.y, d.z, n), sizeof(amrex::Real));
+            return v;
+#else
+            return sa(d.x, d.y, d.z, n);
+#endif
+        };
+        const amrex::Real a1 = get(UALPHA1), m1 = get(UM1RHO1), m2 = get(UM2RHO2);
+        const amrex::Real rho = get(URHO);
+        const amrex::Real ux = get(UMX) / rho;
         amrex::Real ke = amrex::Real(0.5) * ux * ux;
 #if (AMREX_SPACEDIM >= 2)
-        const amrex::Real uy = sa(iv, UMY) / rho; ke += amrex::Real(0.5) * uy * uy;
+        const amrex::Real uy = get(UMY) / rho; ke += amrex::Real(0.5) * uy * uy;
 #endif
 #if (AMREX_SPACEDIM == 3)
-        const amrex::Real uz = sa(iv, UMZ) / rho; ke += amrex::Real(0.5) * uz * uz;
+        const amrex::Real uz = get(UMZ) / rho; ke += amrex::Real(0.5) * uz * uz;
 #endif
-        const amrex::Real e1 = (m1 > 0.0) ? sa(iv, UE1) / m1 - ke : 0.0;
-        const amrex::Real e2 = (m2 > 0.0) ? sa(iv, UE2) / m2 - ke : 0.0;
+        const amrex::Real e1 = (m1 > 0.0) ? get(UE1) / m1 - ke : 0.0;
+        const amrex::Real e2 = (m2 > 0.0) ? get(UE2) / m2 - ke : 0.0;
         amrex::AllPrint() << std::setprecision(9) << "[CELL-TRACE] step " << step << " " << label
                           << (ln > 0 ? " off=" : "") << (ln > 0 ? std::to_string(off) : std::string(""))
+                          << (pass == 1 ? " ghost" : "")
                           << ": a1=" << a1 << " m1=" << m1 << " rho1=" << (a1 > 0.0 ? m1 / a1 : -1.0) << " e1=" << e1
                           << " | m2=" << m2 << " rho2=" << (a1 < 1.0 ? m2 / (1.0 - a1) : -1.0) << " e2=" << e2
                           << " | rho=" << rho << " ux=" << ux << "\n";
+        found = true;
+        if (pass == 1) break;
+    }
     }
     }
 #else

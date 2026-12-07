@@ -277,7 +277,9 @@ PSAMR::PSAMR_advance (Real time,
     // cell's PS state printed at every stage, every post-stage operator and
     // every label of the step, with each stage's rate scaled by its step
     // (follow-up 24; PS_cell_trace.H, shared with the coarse-fine sequence
-    // in PSAMR.cpp).  Host builds only; reads only.
+    // in PSAMR.cpp).  Reads only.  The state trace runs in host and device
+    // builds (device since follow-up 31, D1); the stage-rate trace below
+    // (rate_trace) is host builds only.
     const bool tracing_cell = ps_trace_cell_on(level);
     const amrex::IntVect trace_iv = ps_trace_cell_iv();
     auto cell_trace = [&](const amrex::MultiFab& S, const char* label) {
