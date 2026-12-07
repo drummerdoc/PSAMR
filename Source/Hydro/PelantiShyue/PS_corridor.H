@@ -171,6 +171,7 @@ inline void ps_apply_corridor_projection(amrex::MultiFab& S, int nghost)
 #if !defined(AMREX_USE_GPU)
             hem::hem_diag::set(i, j, k, "the corridor projection (PS_corridor.H), the cell");
 #endif
+            HEM_DEVFAIL_SCOPE(ps_dfs, i, j, k, hem::devfail::SITE_CORRIDOR);   // the device failure channel (follow-up 29)
             ps_corridor_project(i, j, k, U, pr);
         });
     }

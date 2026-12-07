@@ -23,3 +23,5 @@ CEXE_headers += PSAMR_io.H
 CEXE_headers += PSAMR_reset_internal_e.H
 CEXE_headers += Tagging.H
 CEXE_headers += Timestep.H
+CEXE_headers += hem_devfail.H
+CEXE_sources += hem_devfail.cpp

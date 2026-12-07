@@ -176,10 +176,12 @@ ps_wp_face_core(int idir, int i, int j, int k,
 #if !defined(AMREX_USE_GPU)
     hem::hem_diag::set(i, j, k, "the face solve (ps_wp_face_core), a reconstructed edge state", idir, 0);   // for the no-root abort's message
 #endif
+    HEM_DEVFAIL_SCOPE(ps_dfs, i, j, k, hem::devfail::SITE_FACE, idir, 0);   // the device failure channel (follow-up 29)
     const PsCellState sL = ps_cell_state(UL, l_pres);
 #if !defined(AMREX_USE_GPU)
     hem::hem_diag::set(i, j, k, "the face solve (ps_wp_face_core), a reconstructed edge state", idir, 1);
 #endif
+    HEM_DEVFAIL_RESET(ps_dfs, i, j, k, hem::devfail::SITE_FACE, idir, 1);
     const PsCellState sR = ps_cell_state(UR, l_pres);
     ps_physical_flux(idir, UL, sL, FL);
     ps_physical_flux(idir, UR, sR, FR);

@@ -9,6 +9,7 @@
 #include "PS_validate.H"   // gated invariant tripwire (PSAMR.ps_validate)
 #include "PS_cell_trace.H"  // ps_cell_trace (PSAMR.ps_trace_cell; follow-up 24)
 #endif
+#include "hem_devfail.H"   // the device failure channel (follow-up 29); all builds
 
 #include <cmath>
 #include <AMReX_ParallelDescriptor.H>        // reductions in the PS-MASS probe
@@ -301,6 +302,10 @@ PSAMR::PSAMR_advance (Real time,
 #endif
     };
     auto diag_mass = [&](amrex::MultiFab& S, const char* label, bool pre_repair = false) {
+        //  The device failure channel (follow-up 29): any EOS refusal a
+        //  device kernel ran through since the last check stops the run
+        //  here.  No-op on host builds.
+        hem::devfail::check(label, level, parent->levelSteps(level));
         cell_trace(S, label);
         // Invariant tripwire (PSAMR.ps_validate, 0 = off), independent of
         // the ps_diag_mass gate.  pre_repair marks the stages before the
@@ -825,6 +830,7 @@ PSAMR::PSAMR_advance (Real time,
         }
         auto rhs = [&](int s, amrex::MultiFab& Sb, amrex::Real t) {
             construct_hydro_source(Sb, *rkk[s], t, dt, wgt[s]);
+            { std::string lb = "hydro stage " + std::to_string(s + 1); hem::devfail::check(lb.c_str(), level, parent->levelSteps(level)); }
             for (int n = 0; n < src_list.size(); ++n) {
                 construct_old_source(src_list[n], Sb, t, dt, 0);
                 MultiFab::Add(*rkk[s], *old_sources[src_list[n]], 0, 0, NVAR, 0);

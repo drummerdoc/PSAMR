@@ -51,6 +51,7 @@ ps_augment_primitives(int i, int j, int k,
 #if !defined(AMREX_USE_GPU)
     hem::hem_diag::set(i, j, k, "ctoprim (ps_augment_primitives), the cell's own state");   // for the no-root abort's message
 #endif
+    HEM_DEVFAIL_SCOPE(ps_dfs, i, j, k, hem::devfail::SITE_CTOPRIM);   // the device failure channel (follow-up 29)
     const PsCellState s = ps_cell_state(U, pr);
 
     // G3 outcome counters (PS_guards.H): the host phase is the reference,

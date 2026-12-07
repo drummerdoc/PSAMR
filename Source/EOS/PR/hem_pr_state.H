@@ -28,6 +28,9 @@
 
 #include "pr_edge.H"   // the branch-edge table (startup), read by state_from_T_v
 #include "hem_saturation_amrex.H"
+#if !defined(HEM_NO_AMREX)
+#include "../../Utils/hem_devfail.H"   // the device failure channel (follow-up 29)
+#endif
 #if defined(PSAMR_PS_DIAG) && !defined(HEM_NO_AMREX)
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
@@ -121,6 +124,9 @@ ps_eos_noroot(const char* what, double rho, double e,
 #if !defined(HEM_NO_AMREX)
     AMREX_IF_ON_DEVICE((
         amrex::ignore_unused(what, rho, e, e_bound, T_bound, phase);
+#if defined(AMREX_USE_CUDA)
+        hem::devfail::record(rho, e, e_bound, phase);   // amrex::Abort below is a no-op under NDEBUG
+#endif
         amrex::Abort();
     ))
     AMREX_IF_ON_HOST((
