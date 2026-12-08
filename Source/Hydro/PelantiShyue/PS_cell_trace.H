@@ -107,6 +107,65 @@ inline void ps_cell_trace(const amrex::MultiFab& S, int level, int step, const c
 }
 
 // =====================================================================
+//  ps_ghost_residue (follow-up 31, R3; the audit's run): in a freshly
+//  filled stage state, before the ghost repair (clean_state), count the
+//  coarse-fine ghost cells (in the domain, not covered by the level's
+//  grids) whose liquid mass is negative, exactly zero, or positive but
+//  below rho_min * alpha_1 (no state at any EOS density), among those with
+//  alpha_1 above alpha_vanish; and print the liquid mass and energy of the
+//  traced cell's line where those cells are such ghosts.  Host builds
+//  only; reads only; inert without PSAMR.ps_trace_cell on this level.
+//  Collective (a sum over ranks) when active.
+// =====================================================================
+inline void ps_ghost_residue(const amrex::MultiFab& S, const amrex::BoxArray& ba,
+                             const amrex::Box& domain, int level,
+                             amrex::Real rho_min, amrex::Real alpha_vanish)
+{
+#if defined(USE_PS_HYDRO) && !defined(AMREX_USE_GPU)
+    if (!ps_trace_cell_on(level)) return;
+    const PsTraceCtx& tc = ps_trace_ctx();
+    long nneg = 0, nzero = 0, ntiny = 0, nall = 0;
+    amrex::Real mneg = 0.0, mtiny = 0.0;
+    const amrex::IntVect& iv0 = ps_trace_cell_iv();
+    const int ld = ps_trace_line_dir(), ln = (ld >= 0 && ld < AMREX_SPACEDIM) ? ps_trace_line_n() : 0;
+    std::vector<bool> said(2 * ln + 1, false);
+    for (amrex::MFIter mfi(S); mfi.isValid(); ++mfi) {
+        auto const& sa = S.const_array(mfi);
+        const amrex::Box gb = mfi.fabbox() & domain;
+        const amrex::BoxList bl = ba.complementIn(gb);
+        for (const amrex::Box& b : bl) {
+            amrex::LoopOnCpu(b, [&] (int i, int j, int k) {
+                const amrex::Real a1 = sa(i, j, k, UALPHA1), m1 = sa(i, j, k, UM1RHO1);
+                if (!(a1 > alpha_vanish)) return;
+                ++nall;
+                if (m1 < 0.0) { ++nneg; mneg = amrex::min(mneg, m1); }
+                else if (m1 == 0.0) { ++nzero; }
+                else if (m1 < rho_min * a1) { ++ntiny; mtiny = amrex::max(mtiny, m1); }
+            });
+            for (int off = -ln; off <= ln; ++off) {
+                amrex::IntVect iv = iv0; if (ln > 0) iv[ld] += off;
+                if (said[off + ln] || !b.contains(iv)) continue;
+                said[off + ln] = true;
+                amrex::AllPrint() << std::setprecision(9) << "[GHOST-RESIDUE] step " << tc.step << " stage " << tc.stage
+                                  << " off=" << off << " cell " << iv << " before repair: a1=" << sa(iv, UALPHA1)
+                                  << " m1=" << sa(iv, UM1RHO1) << " UE1=" << sa(iv, UE1) << "\n";
+            }
+        }
+    }
+    amrex::ParallelDescriptor::ReduceLongSum(nneg); amrex::ParallelDescriptor::ReduceLongSum(nzero);
+    amrex::ParallelDescriptor::ReduceLongSum(ntiny); amrex::ParallelDescriptor::ReduceLongSum(nall);
+    amrex::ParallelDescriptor::ReduceRealMin(mneg); amrex::ParallelDescriptor::ReduceRealMax(mtiny);
+    amrex::Print() << std::setprecision(6) << "[GHOST-RESIDUE] step " << tc.step << " stage " << tc.stage
+                   << " level " << level << ": coarse-fine ghosts with a1 > alpha_vanish " << nall
+                   << ", m1 < 0: " << nneg << " (most negative " << mneg << ")"
+                   << ", m1 == 0: " << nzero
+                   << ", 0 < m1 < rho_min*a1: " << ntiny << " (largest " << mtiny << ")\n";
+#else
+    amrex::ignore_unused(S, ba, domain, level, rho_min, alpha_vanish);
+#endif
+}
+
+// =====================================================================
 //  ps_cell_inject (follow-up 31, D3): a test hook.  Overwrites the
 //  liquid mass and liquid energy of one cell in every box that holds it
 //  (valid or ghost) of a stage's input state, just before that stage's

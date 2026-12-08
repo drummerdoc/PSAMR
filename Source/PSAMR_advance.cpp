@@ -923,9 +923,9 @@ PSAMR::PSAMR_advance (Real time,
             //  stage (or the relaxed old state under IMEX) replaces its valid
             //  region, and the coarse-fine ghosts come from rk_fill.
             if (s > 0 || imex) { MultiFab::Copy(Sborder, S_new, 0, 0, NVAR, 0); }
+            ps_trace_ctx() = PsTraceCtx{level, parent->levelSteps(level), s + 1};   // follow-up 31, D4/R3: the traces' context (the ghost-residue count in rk_fill, the face trace in rhs)
             if (s > 0 || imex || level > 0) { rk_fill(Sborder, ts, s + 1, amr_iteration, amr_ncycle); }
             ps_cell_inject(Sborder, level, parent->levelSteps(level), s + 1);   // follow-up 31, D3 test hook; inert without PSAMR.ps_inject_cell
-            ps_trace_ctx() = PsTraceCtx{level, parent->levelSteps(level), s + 1};   // follow-up 31, D4: the face trace's context
             rhs(s, Sborder, ts);
             ps_trace_ctx() = PsTraceCtx{};
             { std::string lb = "stage " + std::to_string(s + 1) + " in"; cell_trace(Sborder, lb.c_str());
