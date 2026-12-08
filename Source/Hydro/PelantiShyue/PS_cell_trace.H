@@ -99,4 +99,51 @@ inline void ps_cell_trace(const amrex::MultiFab& S, int level, int step, const c
     amrex::ignore_unused(S, level, step, label);
 #endif
 }
+
+// =====================================================================
+//  ps_cell_inject (follow-up 31, D3): a test hook.  Overwrites the
+//  liquid mass and liquid energy of one cell in every box that holds it
+//  (valid or ghost) of a stage's input state, just before that stage's
+//  rate is computed, at one level step and one stage.  Plants the
+//  device's coarse-fine ghost residue in a host replay.
+//    PSAMR.ps_inject_cell  = i j k (off when absent)
+//    PSAMR.ps_inject_level = level (default ps_trace_level)
+//    PSAMR.ps_inject_step  = levelSteps(level) as the tracer prints it
+//    PSAMR.ps_inject_stage = stage number, 1-based (default 1)
+//    PSAMR.ps_inject_m1, PSAMR.ps_inject_ue1 = the values written
+//  Host builds only; a device build aborts if the dial is set.  Inert
+//  without PSAMR.ps_inject_cell.
+// =====================================================================
+inline void ps_cell_inject(amrex::MultiFab& S, int level, int step, int stage)
+{
+#if defined(USE_PS_HYDRO)
+    static const std::vector<int> v = []() { std::vector<int> w; amrex::ParmParse pp("PSAMR"); pp.queryarr("ps_inject_cell", w); return w; }();
+    if (static_cast<int>(v.size()) < AMREX_SPACEDIM) return;
+#if defined(AMREX_USE_GPU)
+    amrex::ignore_unused(S, level, step, stage);
+    amrex::Abort("PSAMR.ps_inject_cell is a host-build test hook (follow-up 31, D3)");
+#else
+    static const int il = ps_dial_int("ps_inject_level", ps_trace_cell_level());
+    static const int is = ps_dial_int("ps_inject_step", -1);
+    static const int ig = ps_dial_int("ps_inject_stage", 1);
+    if (level != il || step != is || stage != ig) return;
+    static const amrex::Real m1v = ps_dial_real("ps_inject_m1", 0.0);
+    static const amrex::Real e1v = ps_dial_real("ps_inject_ue1", 0.0);
+    const amrex::IntVect iv(AMREX_D_DECL(v[0], v[1], v[2]));
+    for (amrex::MFIter mfi(S); mfi.isValid(); ++mfi) {
+        if (!mfi.fabbox().contains(iv)) continue;
+        auto const& sa = S.array(mfi);
+        amrex::AllPrint() << std::setprecision(9) << "[CELL-INJECT] step " << step << " stage " << stage
+                          << " cell " << iv << (mfi.validbox().contains(iv) ? " valid" : " ghost")
+                          << " box " << mfi.validbox()
+                          << ": m1 " << sa(iv, UM1RHO1) << " -> " << m1v
+                          << ", UE1 " << sa(iv, UE1) << " -> " << e1v << "\n";
+        sa(iv, UM1RHO1) = m1v;
+        sa(iv, UE1) = e1v;
+    }
+#endif
+#else
+    amrex::ignore_unused(S, level, step, stage);
+#endif
+}
 #endif

@@ -297,7 +297,8 @@ PSAMR::PSAMR_advance (Real time,
                               << ": d_alpha1=" << da << " (" << (a1 != 0.0 ? da / a1 : 0.0) << " of a1)"
                               << " d_m1=" << dm1 << " (" << (m1 != 0.0 ? dm1 / m1 : 0.0) << " of m1)"
                               << " d_E1=" << dE1 << " (" << (E1 != 0.0 ? dE1 / E1 : 0.0) << " of E1)"
-                              << " d_m2=" << dm2 << " (" << (m2 != 0.0 ? dm2 / m2 : 0.0) << " of m2)\n";
+                              << " d_m2=" << dm2 << " (" << (m2 != 0.0 ? dm2 / m2 : 0.0) << " of m2)"
+                              << " d_E=" << fac * ka(trace_iv, UEDEN) << " (" << (sa(trace_iv, UEDEN) != 0.0 ? fac * ka(trace_iv, UEDEN) / sa(trace_iv, UEDEN) : 0.0) << " of E)\n";   // follow-up 31, D3
         }
 #else
         amrex::ignore_unused(K, S, fac, label);
@@ -920,6 +921,7 @@ PSAMR::PSAMR_advance (Real time,
             //  region, and the coarse-fine ghosts come from rk_fill.
             if (s > 0 || imex) { MultiFab::Copy(Sborder, S_new, 0, 0, NVAR, 0); }
             if (s > 0 || imex || level > 0) { rk_fill(Sborder, ts, s + 1, amr_iteration, amr_ncycle); }
+            ps_cell_inject(Sborder, level, parent->levelSteps(level), s + 1);   // follow-up 31, D3 test hook; inert without PSAMR.ps_inject_cell
             rhs(s, Sborder, ts);
             { std::string lb = "stage " + std::to_string(s + 1) + " in"; cell_trace(Sborder, lb.c_str());
               lb = "stage " + std::to_string(s + 1) + " rate x c dt"; rate_trace(*rkk[s], Sborder, tab[s].c * dt, lb.c_str()); }
