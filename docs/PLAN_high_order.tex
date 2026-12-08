@@ -3200,9 +3200,13 @@ $-8.53\times10^{12}$ and $-5.69\times10^{12}$ exactly), so stage 1's
 rate alone is wrong.  At stage 1's entry the five traced cells
 ($i = 94$--$98$) agree between host and device to round-off in every
 slot but one: the ghost $(95,140,94)$ has liquid mass exactly 0 on the
-host and $8.69\times10^{-20}$ on the device, with the same liquid
-energy per volume on both, $-413.08$\,J/m$^3$, and volume fraction
-$8.1\times10^{-7}$.
+host and $8.69\times10^{-20}$ on the device, with a liquid energy per
+volume of $-413.08$\,J/m$^3$ and a volume fraction of $8.1\times10^{-7}$
+on both.  (Corrected after the audit: the liquid energies agree to five
+digits only, $-413.078058$ on the host against $-413.07935$ on the
+device, a difference of $3\times10^{-6}$ of the value, so the ghost had
+already drifted between the machines beyond round-off before the event;
+this fits C2's twenty cells that differ after one step.)
 
 \paragraph{D3, read (8 December 2026; \code{2511e0b0}; the Mac).}  A
 host-only test hook (\code{ps\_cell\_inject}) writes one cell's liquid
@@ -3219,9 +3223,14 @@ from a stage-1 energy increment of $-1.46\times10^{15}$\,J/m$^3$
 $\alpha_1$, $m_1$, $E_1$ and $m_2$ are of ordinary size.  The host then
 repeats the device to the end: the floor leaves $e_2 = -128\,733.2848$,
 and the next ctoprim refuses $(96,140,94)$ on the vapour branch with
-$\rho_2 = 42.81070646$, the device's numbers to every printed digit.  So
-the device's flux code computes what the host's does from the same
-input; the event is the residue's.  The XC2D runs of the gate are bitwise
+$\rho_2 = 42.81070646$, the device's numbers to every printed digit.
+(Corrected after the audit: those two numbers do not discriminate.  The
+floor's $e_2$ depends only on $\rho_2$, which the event never touched,
+so they would match by any route.  The number that discriminates is the
+stage-1 mixture energy, host $-3.41358\times10^{13}$ against device
+$-3.41361\times10^{13}$: equal to five digits, close agreement, not
+identity.)  So the device's flux code computes what the host's does
+from the same input, to that agreement; the event is the residue's.  The XC2D runs of the gate are bitwise
 (\code{d3x}).
 
 \paragraph{Reading (from the code; D4 tests it).}  Two things meet.
