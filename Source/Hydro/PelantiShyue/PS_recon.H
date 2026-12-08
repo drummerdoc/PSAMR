@@ -386,8 +386,13 @@ void avg_prims (int i, int j, int k,
 //  taper: the contact-taper option; wpow: the WENO power; sharpen: the
 //  THINC-BVD option on alpha_1; mc: the stencil's primitive set is read
 //  from the converted store wq (avg_prims) instead of being formed from
-//  the averages.  Returns 1 when the cell fell back to its raw averages,
-//  2 when the THINC candidate was chosen, 0 otherwise (the caller counts).
+//  the averages.  edom (PSAMR.ps_wp_edge_domain; follow-up 31, D5): 1 =
+//  a present phase's edge is admissible only with its density in
+//  [rho_lo, rho_hi] (the EOS domain) and its specific energy in the
+//  presence band [pr.e_deg_lo, pr.e_deg_hi].  Returns 1 when the cell
+//  fell back to its raw averages, 3 when it fell back for the edge domain
+//  alone, 2 when the THINC candidate was chosen, 0 otherwise (the caller
+//  counts).
 // ---------------------------------------------------------------------
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
 int cell_edges (int idir, int i, int j, int k,
@@ -395,9 +400,11 @@ int cell_edges (int idir, int i, int j, int k,
                 amrex::Array4<Real> const& rq,
                 int recon, int taper, int wpow, int sharpen,
                 int mc, amrex::Array4<const Real> const& wq,
-                const PsPres& pr) noexcept
+                const PsPres& pr,
+                int edom = 0, Real rho_lo = Real(0.0), Real rho_hi = Real(0.0)) noexcept
 {
     const int oi = (idir == 0), oj = (idir == 1), ok = (idir == 2);
+    bool edom_fb = false;
     PsPrim P[5];
     Real Uc[NVAR];
     for (int n = 0; n < NVAR; ++n) Uc[n] = uin(i, j, k, n);
@@ -495,6 +502,19 @@ int cell_edges (int idir, int i, int j, int k,
             return true;
         };
         if (!admissible(vl) || !admissible(vr)) fallback = true;
+        // The edge domain (follow-up 31, D5): the WENO edges of rho_k and
+        // e_k are formed separately, so a present phase's edge can pair a
+        // neighbour's density with a far-off energy (a trace phase of
+        // density 1e-13 kg/m3 and e_k -4.75e21 J/kg gave rho_k 226 and
+        // E_k -3e18 J/m3 at its edge).  Such an edge is not a state.
+        if (!fallback && edom != 0) {
+            auto in_domain = [&] (const Real* v) noexcept -> bool {
+                if (!C.ab1 && !(v[IR1] >= rho_lo && v[IR1] <= rho_hi && v[IE1] >= pr.e_deg_lo && v[IE1] <= pr.e_deg_hi)) return false;
+                if (!C.ab2 && !(v[IR2] >= rho_lo && v[IR2] <= rho_hi && v[IE2] >= pr.e_deg_lo && v[IE2] <= pr.e_deg_hi)) return false;
+                return true;
+            };
+            if (!in_domain(vl) || !in_domain(vr)) { fallback = true; edom_fb = true; }
+        }
     }
     if (fallback) {
         for (int m = 0; m < NPRIM; ++m) { vl[m] = C.v[m]; vr[m] = C.v[m]; }
@@ -516,7 +536,7 @@ int cell_edges (int idir, int i, int j, int k,
         rq(i, j, k, RQ_SW) = regime_switch(sc) ? Real(-1.0)
                            : Real(static_cast<int>(sc.rg1) + 3 * static_cast<int>(sc.rg2));
     }
-    return fallback ? 1 : (thinc ? 2 : 0);
+    return fallback ? (edom_fb ? 3 : 1) : (thinc ? 2 : 0);
 }
 
 } // namespace PS_RECON

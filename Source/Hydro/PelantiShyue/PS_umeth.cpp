@@ -761,6 +761,16 @@ PS_umeth(const Box& bx,
     };
     const int wp_mass_pos = ps_wp_mass_pos_cached();
 
+    // PSAMR.ps_wp_edge_domain (0): under ps_wp_order=4, 1 = an edge whose
+    // present phase has a density outside the EOS domain [rho_min,
+    // rho_max] or a specific energy outside the presence band [e_deg_lo,
+    // e_deg_hi] is inadmissible, and the cell takes its raw averages in
+    // that direction (follow-up 31, D5; counted as recon_edge_dom).
+    static const int wp_edge_domain = []() -> int {
+        const int v = ps_dial_int("ps_wp_edge_domain", 0);
+        if (v != 0 && v != 1) { amrex::Abort("PSAMR.ps_wp_edge_domain must be 0 or 1"); }
+        return v; }();
+
     // PSAMR.ps_wp_mc (0): under ps_wp_order=4, the McCorquodale-Colella
     // conversions (PS_recon.H; docs/PLAN_high_order.pdf follow-up 12): 1 =
     // the reconstruction's primitive set from the cell's point value,
@@ -975,6 +985,8 @@ PS_umeth(const Box& bx,
         const int  sharp_l = wp_sharpen;
         const int  mc_l    = wp_mc;
         const int  mcb_l   = wp_mc_bdry;
+        const int  edom_l  = wp_edge_domain;
+        const Real edom_rlo = EOS::rho_min(), edom_rhi = EOS::rho_max();
         // The cells whose conversion stencil stays inside the domain: one
         // (point) and two (average) cells in from every non-periodic face;
         // a periodic face's ghosts are interior cells and no bound applies.
@@ -1175,21 +1187,21 @@ PS_umeth(const Box& bx,
             BL_PROFILE_VAR("PS::wp_recon_edges()", ps_wp_recon_prof);
             amrex::ParallelFor(rbx,
             [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
-                const int rc = PS_RECON::cell_edges(0, i, j, k, uin_arr, rq_x, recon_l, taper_l, wpow_l, sharp_l, mc_l, wq_c, l_pres);
-                if (rc == 1) { ps_guard::count_recon_fallback(); } else if (rc == 2) { ps_guard::count_recon_thinc(); }
+                const int rc = PS_RECON::cell_edges(0, i, j, k, uin_arr, rq_x, recon_l, taper_l, wpow_l, sharp_l, mc_l, wq_c, l_pres, edom_l, edom_rlo, edom_rhi);
+                if (rc == 1) { ps_guard::count_recon_fallback(); } else if (rc == 3) { ps_guard::count_recon_fallback(); ps_guard::count_recon_edge_dom(); } else if (rc == 2) { ps_guard::count_recon_thinc(); }
             });
 #if (AMREX_SPACEDIM >= 2)
             amrex::ParallelFor(rbx,
             [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
-                const int rc = PS_RECON::cell_edges(1, i, j, k, uin_arr, rq_y, recon_l, taper_l, wpow_l, sharp_l, mc_l, wq_c, l_pres);
-                if (rc == 1) { ps_guard::count_recon_fallback(); } else if (rc == 2) { ps_guard::count_recon_thinc(); }
+                const int rc = PS_RECON::cell_edges(1, i, j, k, uin_arr, rq_y, recon_l, taper_l, wpow_l, sharp_l, mc_l, wq_c, l_pres, edom_l, edom_rlo, edom_rhi);
+                if (rc == 1) { ps_guard::count_recon_fallback(); } else if (rc == 3) { ps_guard::count_recon_fallback(); ps_guard::count_recon_edge_dom(); } else if (rc == 2) { ps_guard::count_recon_thinc(); }
             });
 #endif
 #if (AMREX_SPACEDIM == 3)
             amrex::ParallelFor(rbx,
             [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
-                const int rc = PS_RECON::cell_edges(2, i, j, k, uin_arr, rq_z, recon_l, taper_l, wpow_l, sharp_l, mc_l, wq_c, l_pres);
-                if (rc == 1) { ps_guard::count_recon_fallback(); } else if (rc == 2) { ps_guard::count_recon_thinc(); }
+                const int rc = PS_RECON::cell_edges(2, i, j, k, uin_arr, rq_z, recon_l, taper_l, wpow_l, sharp_l, mc_l, wq_c, l_pres, edom_l, edom_rlo, edom_rhi);
+                if (rc == 1) { ps_guard::count_recon_fallback(); } else if (rc == 3) { ps_guard::count_recon_fallback(); ps_guard::count_recon_edge_dom(); } else if (rc == 2) { ps_guard::count_recon_thinc(); }
             });
 #endif
             BL_PROFILE_VAR_STOP(ps_wp_recon_prof);

@@ -224,6 +224,7 @@ struct PsCounters {
     double wp_pos_theta_min  = 1.0; // the smallest theta of the step
     long   recon_fallback    = 0;   // reconstructed faces (ps_wp_order=4): a cell-direction returned to its raw averages (presence front in the stencil, or an inadmissible edge state); docs/PLAN_high_order.pdf Stage 3
     long   recon_thinc       = 0;   //   a cell-direction whose alpha_1 edges took the THINC candidate (ps_wp_sharpen=1; follow-up 11)
+    long   recon_edge_dom    = 0;   //   a cell-direction refused by the edge domain alone (ps_wp_edge_domain; follow-up 31, D5); also counted in recon_fallback
     long   recon_mc_raw      = 0;   //   a cell away from a presence front whose point value was inadmissible and kept W(<U>) (ps_wp_mc; follow-up 12)
     long   recon_mc_face     = 0;   //   a face whose point side states were inadmissible and kept the stored edges (ps_wp_mc=2)
     long   recon_mc_bdry     = 0;   //   a cell whose conversion stencil leaves the domain across a non-periodic face and kept the average's set (ps_wp_mc_bdry=1; follow-up 16b)
@@ -327,7 +328,7 @@ struct PsCounters {
         flux_sanit = reflux_absent = reflux_sliver = reflux_badrho = 0;
         reflux_emove = 0; reflux_emove_max = 0.0;
         lim_slot_denorm = lim_wave_drop = lim_face_drop = lim_slot_floor = lim_wave_noise = 0;
-        recon_fallback = recon_thinc = recon_mc_raw = recon_mc_face = recon_mc_bdry = 0;
+        recon_fallback = recon_thinc = recon_mc_raw = recon_mc_face = recon_mc_bdry = recon_edge_dom = 0;
         wp_pos_cells = wp_pos_faces = 0; wp_pos_theta_min = 1.0;
         proj_pt_raw = 0; proj_pt_resid = 0.0; proj_pt_dev = 0.0; proj_pt_move = 0.0;
         proj_fail_input = proj_fail_eos = proj_fail_slope = proj_fail_maxiter = 0;
