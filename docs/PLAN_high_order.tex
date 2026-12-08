@@ -3369,7 +3369,51 @@ alike on both machines, at the cost of first order at trace fronts on
 coarse-fine boundaries) or an exact clamp in the limiter (one line).
 Its four discriminating runs are listed there.
 
-\paragraph{Open for Marc.}  The default of \code{ps\_wp\_edge\_domain};
+\paragraph{R3, the origin of the residue (8 December 2026;
+\code{9d397b54}; the Mac).}  The audit's run: in the ghost repair, just
+before \code{clean\_state}, a count of the level-2 coarse-fine ghosts
+(in the domain, not covered by level 2's grids, $\alpha_1 >
+10^{-8}$) whose liquid mass is negative, exactly zero, or positive but
+below $\rho_{\min}\alpha_1$, and the event ghost's value.  Unplanted,
+edge check off, 16 ranks from \code{chk\_c101422} to step 1424
+(\code{fu31\_r3}), 24 stage fills of level 2.  Prediction (the
+audit's): both counts nonzero in most substeps and of similar size; the
+event ghost negative and tiny before the repair in substep 5693 and
+$3.29\times10^{-19}$ in 5689.  Falsifier: the tiny-positive count always
+0, or the 5693 value an ordinary number.  It holds, with one
+refinement.  The event ghost $(95,140,94)$ before the repair: substep
+5689 stage 1, $m_1 = +3.29\times10^{-19}$ (kept); 5691,
+$-2.08\times10^{-19}$; 5693, $-9.36\times10^{-20}$; 5695,
+$-9.79\times10^{-20}$ (each set to exactly 0 by the repair).  Its liquid
+energy stays near $-400$\,J/m$^3$ in every fill, whatever the mass.
+Across the level: 3 to 7 negative and 1 to 5 tiny positive liquid masses
+(extremes $-2.1\times10^{-18}$ and $+4.7\times10^{-18}$) among about
+$1.25\times10^{6}$ ghosts with liquid, and never an exact zero.  The
+refinement: the residues appear only at stage 1 of every other substep
+(5689, 5691, 5693, 5695: the first fine substep of each level-1 step),
+in 4 of the 24 fills, and in none of the other 20.  So the limiter does
+land an ulp either side of a zero bound, the repair keeps the positive
+side, and the sign decides between an Absent ghost and a trace phase
+with $e_1 \sim -10^{21}$\,J/kg.  Why only that fill is not shown (the
+reading: the stage-1 fill at the start of a coarse step interpolates the
+coarse old state in space only, and later fills add time terms that move
+the value off the bound).  The degenerate ghost liquid the audit noted
+(here $m_1$ up to $10^{-4}$ with the same $-400$\,J/m$^3$, $e_1 \sim
+-4\times10^{6}$ to $-1.5\times10^{7}$\,J/kg) is present at every fill.
+
+\paragraph{The edge check's default (8 December 2026, \code{8efa5c3c}).}
+Marc asked Claude to decide.  Decided: \code{ps\_wp\_edge\_domain = 1},
+with 0 kept to restore the earlier test.  Grounds: every reference
+result, XC2D included, is bitwise identical with it on (\code{d5on},
+\code{d5onx}); it stops the J5 event on the host and on the device; it
+costs a few comparisons per edge.  It changes order-4 runs where a phase
+edge leaves the EOS domain or the presence band (trace liquid at
+coarse-fine boundaries) and bounds the damage of a bad ghost without
+removing the class.  Still open for Marc: the resync tripwire, the ghost
+remedy (the vanish fold on ghost cells, or an exact clamp in the
+limiter), the floor's refused vapour state.
+
+\paragraph{Open for Marc (as of D5; the default since decided, above).}  The default of \code{ps\_wp\_edge\_domain};
 whether to add the resync tripwire; the ghost remedy (the fold on ghosts
 or the limiter clamp, or neither); the floor's refused vapour state.
 GPU: the edge check's device line is D5's prediction 4, which holds.
