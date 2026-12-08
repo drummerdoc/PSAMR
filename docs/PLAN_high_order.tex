@@ -3312,6 +3312,59 @@ passes step 1424 without the refusal; (4) dial 1 on the device replay
 GPU implications: a few comparisons per edge in a device kernel; with
 the dial at 0 the comparisons are skipped by a captured constant.
 
+\paragraph{D5, read (8 December 2026; \code{e02f282f}).}  All four
+predictions hold.  (1) Dial 0: the reference cycle bitwise, the four
+XC2D runs included (\code{d5}, \code{d5x}).  (2) Dial 1: the whole
+reference set bitwise (\code{d5on}, \code{d5onx}), \code{recon\_edge\_dom}
+0 on every printed line.  (3) The planted host replay with dial 1
+(\code{fu31\_d5p}, 16 ranks to step 1426): the ghost's $x$ direction
+falls back ($\text{fb}=1$; its high edge carries the planted $\rho_1 =
+1.07\times10^{-13}$ and $U_{E1} = -413$\,J/m$^3$), the low face's
+energy flux is $+9.29\times10^{6}$ (unplanted $+9.30\times10^{6}$), the
+cell's mixture energy reads $112\,956$, $112\,963$ and $112\,956$\,J/kg
+after the three stages and $112\,956$ after the reaction, and the run
+passes steps 1424--1426 at $\Delta t = 6.81\times10^{-6}$\,s with no
+EOS refusal.  (4) The device replay with dial 1 (peart, built at
+\code{e02f282f}, one rank, to step 1450): no device refusal, the run
+completes to step 1450 at $\Delta t = 6.48\times10^{-6}$\,s, where the
+original fell by a factor of 7 at step 1425 and collapsed after.  One
+observation: with the dial at 1 the planted run had already moved before
+the plant (the host's ghost held $m_1 = 3.92\times10^{-19}$ just before
+the injection, where the dial-0 run had 0), so the check fired earlier
+in this replay; this deck does not print the counter.
+
+\paragraph{The audit (8 December 2026; \code{docs/AUDIT\_fu31.md}).}  An
+independent read of follow-up 31 confirms the chain from the planted
+ghost to the refusal against the logs and corrects the record in one
+place, checked against \code{run\_d4u.log}: the host makes the same
+residue.  Its ghost $(95,140,94)$ held $m_1 = 3.29\times10^{-19}$,
+$e_1 = -1.19\times10^{21}$\,J/kg at stage 1 of substep 5689; the host
+survived because cell 97 then had no liquid, so every stencil saw a
+presence front and fell back.  The event is not device-only; which of
+the two a ghost gets is the sign of a rounding error.  The audit's
+reading of the origin, not shown by a run: the \code{quartic\_limited}
+limiter writes $\bar v + \theta (v - \bar v)$ toward a bound of zero
+liquid mass, which lands an ulp either side of zero, and the ghost
+repair (\code{clean\_state}) zeroes a negative mass and keeps a positive
+one.  It also notes that the vanish fold, which removes such a phase in
+valid cells after every stage, is not called on ghost cells; that the
+edge check bounds the damage without removing the class (a bad edge with
+an energy inside the band, or at a larger volume fraction, still
+passes); and that the floor's $e_2 = -128\,733$\,J/kg at $\rho_2 = 42.8$
+is below the vapour branch's coldest state and passed check B, a second
+defect, still open.  Its recommendation: keep the edge check; add a
+tripwire at the phase-energy resync (stop, naming the cell, when the gap
+it must spread is beyond any state); then, behind dials at 0, either
+the vanish fold on ghost cells (its preference: 0 and $10^{-19}$ treated
+alike on both machines, at the cost of first order at trace fronts on
+coarse-fine boundaries) or an exact clamp in the limiter (one line).
+Its four discriminating runs are listed there.
+
+\paragraph{Open for Marc.}  The default of \code{ps\_wp\_edge\_domain};
+whether to add the resync tripwire; the ghost remedy (the fold on ghosts
+or the limiter clamp, or neither); the floor's refused vapour state.
+GPU: the edge check's device line is D5's prediction 4, which holds.
+
 % =====================================================================
 \section{Parked}
 \label{sec:parked}
