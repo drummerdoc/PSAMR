@@ -3262,6 +3262,56 @@ term: the fill (pair a phase's energy with its mass), the classifier
 (no state for a phase whose density is below any EOS state), the edge
 test (bound $e_k$), or more than one.
 
+\paragraph{D4, read (8 December 2026; \code{0d13e77b}; the Mac).}  The
+face trace prints, inside the hydro routine for each stage, the traced
+cell's fluxes at its six faces and the order-4 edge states that meet
+there.  Both replays ran (planted \code{fu31\_d4p}, unplanted
+\code{fu31\_d4u}); the XC2D gate is bitwise (\code{d4x}).  The prediction
+holds in substance: the planted run's low $x$ face has no fallback on
+either side and carries a mixture energy flux of $-3.34\times10^{18}$
+(unplanted $+9.30\times10^{6}$), which alone gives
+$-(F_{hi}-F_{lo})\,\Delta t/\Delta x = -1.46186\times10^{15}$\,J/m$^3$,
+the stage-1 increment of D3 to every printed digit.  The $y$ and $z$
+faces are identical between the two runs and ordinary.  One correction
+to the reading: the huge value is on the ghost's own high edge, not the
+cell's (the cell's edges are ordinary, $e_1 \approx -2.2\times10^{5}$).
+The ghost's high edge reads $\alpha_1 = 3.6\times10^{-6}$, $\rho_1 =
+226$\,kg/m$^3$, $e_1 = -3.72\times10^{21}$\,J/kg, so $U_{E1} =
+-3.06\times10^{18}$\,J/m$^3$: the reconstruction of the primitive set
+takes the liquid density from the neighbours ($\sim1100$\,kg/m$^3$,
+pulling the ghost's $10^{-13}$ up to 226) and keeps the ghost's own
+energy, and their product is $10^{16}$ times what the ghost holds
+($-413$\,J/m$^3$).  The edge admissibility test asks only that $e_1$ be
+finite.  Unplanted, the ghost's liquid is Absent, the cell and the ghost
+see a presence front and fall back ($\text{fb}=1$), and the face is
+ordinary.  (The trace's end-of-routine rate print reads 0 for the
+mixture energy: the routine does not sum the update; the face line is
+the measure.)
+
+\paragraph{Next, D5: the edge check (Marc's choice, 8 December 2026).}
+Of the three remedies (the edge test, the classifier, the ghost fill),
+Marc chose the edge test.  In \code{PS\_RECON::cell\_edges}'s
+admissibility test, under a new dial \code{PSAMR.ps\_wp\_edge\_domain}
+(default 0 until Marc sets it), a present phase's edge is admissible
+only if its density lies in the EOS's domain $[\rho_{\min}, \rho_{\max}]$
+(the bound the conversions guard already uses, follow-up 16c) and its
+specific energy in the presence band $[e_{\deg,lo}, e_{\deg,hi}] =
+[-2\times10^{6}, 2\times10^{7}]$\,J/kg (\code{PsPres}); otherwise the
+cell takes its raw averages in that direction, as it does at a presence
+front.  A new counter (\code{recon\_edge\_dom}) counts the cell-directions
+it refuses.  Predictions: (1) dial 0: the reference cycle bitwise
+(nothing changes); (2) dial 1: the reference cycle still bitwise, with
+the counter 0 (no edge in the reference set leaves the band or the
+domain); (3) dial 1 on the planted replay: the ghost's $x$ direction
+falls back, the low face's energy flux is ordinary, the cell's mixture
+energy stays near $112\,943$\,J/kg through substep 5693, and the run
+passes step 1424 without the refusal; (4) dial 1 on the device replay
+(peart): the same, the J5 order-4 run passing step 1425.  Falsifiers:
+(2) any reference plotfile changes (then the counter names where);
+(3) the planted run still refuses, which would mean a second path.
+GPU implications: a few comparisons per edge in a device kernel; with
+the dial at 0 the comparisons are skipped by a captured constant.
+
 % =====================================================================
 \section{Parked}
 \label{sec:parked}
