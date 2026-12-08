@@ -3164,6 +3164,104 @@ implications: a device-to-host copy of one cell's components at each
 labelled point, only with the dial set; no value any kernel computes
 changes.
 
+\paragraph{D1, read (7--8 December 2026, peart).}  The device replay
+with the trace on (\code{811cf72e}) reached the same refusal.  The
+prediction is refuted by its own falsifier: the cell's $e_2$ is already
+$-128\,733.284$\,J/kg at the end of substep 5693, not in substep 5694's
+pre-hydro half reaction.  In substep 5693's post-hydro half reaction
+$e_2$ reads $113\,058$\,J/kg at checks A and A2 and $-128\,733$ at B,
+with $e_1$ at $-5.7\times10^{12}$\,J/kg; check B passed it.  The trace
+then had no label between A2 and B, and neither branch of the phase-energy
+resync explains the jump from the phase energies alone, so the mixture
+energy was the suspect.  The low-$i$ ghost neighbour $(95,140,94)$
+carries a liquid slot with $m_1 \approx 9\times10^{-20}$\,kg/m$^3$ and
+$e_1 \approx -4.75\times10^{21}$\,J/kg.  (The trace prints \code{step
+5692} for substep 5693: the level's step count before its increment.)
+
+\paragraph{D2, read (8 December 2026; \code{15100e42}; peart and the
+Mac).}  The tracer also prints the mixture energy, and stops at the four
+points between A2 and B (after the phase-energy resync, the vanish fold,
+the temperature-floor fold and the floor).  Prediction: one of those
+points moves $e_2$ to $-128\,733$ on the device, the host within
+round-off there.  Refuted in its premise: no reaction operator creates
+the error.  The device's mixture energy is already $-5.69\times10^{12}$
+J/kg at the first label after hydro, with both phase energies ordinary
+($e_1 = -226\,481$, $e_2 = 113\,058$).  The resync (A3) then spreads the
+gap between the mixture energy and the phase sum in proportion to mass,
+since both phase energies are credible, and both phases fall to about
+$-5.7\times10^{12}$; the floor (A7) resets $e_2$ alone to
+$-128\,733.284$, leaving the mixture at $-1.97\times10^{9}$.  The host
+(16 ranks from \code{chk\_c101422}) holds the mixture energy at
+$112\,941$--$112\,957$\,J/kg through every label of the substep.  Going
+back through the device's hydro stages: the cell enters stage 1 at
+$112\,957$\,J/kg and leaves it at $-3.41\times10^{13}$; stages 2 and 3
+carry it with the SSPRK(3,3) weights ($\tfrac14$ then $\tfrac23$ give
+$-8.53\times10^{12}$ and $-5.69\times10^{12}$ exactly), so stage 1's
+rate alone is wrong.  At stage 1's entry the five traced cells
+($i = 94$--$98$) agree between host and device to round-off in every
+slot but one: the ghost $(95,140,94)$ has liquid mass exactly 0 on the
+host and $8.69\times10^{-20}$ on the device, with the same liquid
+energy per volume on both, $-413.08$\,J/m$^3$, and volume fraction
+$8.1\times10^{-7}$.
+
+\paragraph{D3, read (8 December 2026; \code{2511e0b0}; the Mac).}  A
+host-only test hook (\code{ps\_cell\_inject}) writes one cell's liquid
+mass and liquid energy, in every box that holds it, into a stage's input
+just before the rate; the host stage-rate trace also prints the mixture
+energy's increment.  The host replay planted the device's values,
+$m_1 = 8.69018701\times10^{-20}$ and $E_1 = -413.07935$\,J/m$^3$, at
+$(95,140,94)$ in substep 5693, stage 1 (both boxes holding the ghost).
+Prediction: the host's stage 1 sends the cell's mixture energy to about
+$-3.4\times10^{13}$\,J/kg.  Falsifier: it stays near $112\,943$.  The
+prediction holds: $-3.41358\times10^{13}$ (device $-3.41361\times10^{13}$),
+from a stage-1 energy increment of $-1.46\times10^{15}$\,J/m$^3$
+($3\times10^{8}$ times the cell's energy), while the increments of
+$\alpha_1$, $m_1$, $E_1$ and $m_2$ are of ordinary size.  The host then
+repeats the device to the end: the floor leaves $e_2 = -128\,733.2848$,
+and the next ctoprim refuses $(96,140,94)$ on the vapour branch with
+$\rho_2 = 42.81070646$, the device's numbers to every printed digit.  So
+the device's flux code computes what the host's does from the same
+input; the event is the residue's.  The XC2D runs of the gate are bitwise
+(\code{d3x}).
+
+\paragraph{Reading (from the code; D4 tests it).}  Two things meet.
+(1) The coarse-fine fill interpolates the components one by one, so the
+ghost carries a liquid energy of $-413$\,J/m$^3$ with no liquid mass:
+zero on the host, a round-off residue on the device.  The phase total
+and its energy are not filled as a pair.  (2) The regime classifier
+(\code{ps\_regime}) calls a phase Absent only when $\alpha_k \le
+10^{-8}$ or $m_k \le 0$.  With $m_1 = 0$ the ghost's liquid is Absent;
+the event cell's liquid is present (a corridor trace, $\alpha_1 = 1.3
+\times 10^{-5}$), so its order-4 stencil sees a presence front and falls
+back to the cell average: clean.  With $m_1 = 9\times10^{-20}$ the
+ghost's liquid is a corridor phase with a state ($\rho_1 = 10^{-13}$,
+$e_1 = -4.75\times10^{21}$, both finite and $\rho_1 > 0$), there is no
+front, and the WENO5-Z edge of $e_1$ is built across that value.  The
+edge admissibility test asks only that $e_1$ be finite.  The cell's
+face state then carries $m_1 \approx 0.015$\,kg/m$^3$ times a huge
+negative $e_1$, and the mixture energy flux ($U_{E} = U_{E1} + U_{E2}$
+at the face) takes it.  The phase-energy slots move by the fluctuation
+form, which is why only the mixture energy shows it.
+
+\paragraph{Next, D4 (planned).}  A host trace of the traced cell's
+order-4 edge states and face fluxes along the trace direction: for each
+of its two faces, the fallback flag of each side's reconstruction, the
+edge $\alpha_1$, $\rho_1$, $e_1$, $U_{E1}$, $U_{E}$, and the face's
+mixture energy flux.  Reads only; host builds only; inert without
+\code{ps\_trace\_cell}.  Runs: the D3 replay (planted) and the D2 host
+replay (unplanted), about 3 minutes each on the Mac.  Prediction: on
+the planted replay the cell's low-$i$ face has no fallback on either
+side, an edge $e_1$ beyond $-10^{12}$\,J/kg and an energy flux large
+enough to give the $-1.46\times10^{15}$\,J/m$^3$ increment; on the
+unplanted replay both sides of that face fall back, with ordinary
+values.  Falsifier: on the planted replay that face falls back, or its
+edge $e_1$ is ordinary, which puts the term elsewhere (the high-$i$
+face, the transverse faces, or the limiter).  GPU implications: none;
+host only.  The remedy is a design decision for Marc once D4 names the
+term: the fill (pair a phase's energy with its mass), the classifier
+(no state for a phase whose density is below any EOS state), the edge
+test (bound $e_k$), or more than one.
+
 % =====================================================================
 \section{Parked}
 \label{sec:parked}
