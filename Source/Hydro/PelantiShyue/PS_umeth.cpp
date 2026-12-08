@@ -28,6 +28,7 @@
 #include "PS_umeth.H"
 #include "IndexDefines.H"
 #include <iomanip>
+#include <sstream>
 
 #include <AMReX_Array4.H>
 #include <AMReX_Box.H>
@@ -50,6 +51,7 @@
 #include "PS_util.H"
 #include "PS_dials.H"
 #include "PS_recon.H"
+#include "PS_cell_trace.H"   // the face trace (follow-up 31, D4)
 
 #include <AMReX_ParmParse.H>
 #include <limits>
@@ -1395,6 +1397,39 @@ PS_umeth(const Box& bx,
 #endif
         }
         BL_PROFILE_VAR_STOP(ps_wp_face_prof);
+#if !defined(AMREX_USE_GPU)
+        //  Follow-up 31, D4: the traced cell's order-4 edge states and its
+        //  face fluxes, per direction, after the face solve (and the
+        //  positivity limiter's scaling).  Host builds only; reads only;
+        //  inert without PSAMR.ps_trace_cell.
+        if (o4 && ps_trace_cell_on(ps_trace_ctx().level) && bx.contains(ps_trace_cell_iv())) {
+            const amrex::IntVect tv = ps_trace_cell_iv();
+            const PsTraceCtx& tc = ps_trace_ctx();
+            amrex::Array4<const Real> rqs[AMREX_SPACEDIM] = { AMREX_D_DECL(amrex::Array4<const Real>(rq_x), amrex::Array4<const Real>(rq_y), amrex::Array4<const Real>(rq_z)) };
+            amrex::Array4<const Real> fls[AMREX_SPACEDIM] = { AMREX_D_DECL(amrex::Array4<const Real>(flx1), amrex::Array4<const Real>(flx2), amrex::Array4<const Real>(flx3)) };
+            auto edge = [&](const amrex::Array4<const Real>& rq, const amrex::IntVect& c, bool hi) {
+                const int p0 = hi ? PS_RECON::RQ_PH : PS_RECON::RQ_PL, u0 = hi ? NVAR : 0;
+                std::ostringstream o; o << std::setprecision(6)
+                    << (hi ? "hi" : "lo") << "(fb=" << rq(c, PS_RECON::RQ_FB)
+                    << " a1=" << rq(c, p0 + PS_RECON::IA1) << " r1=" << rq(c, p0 + PS_RECON::IR1)
+                    << " e1=" << rq(c, p0 + PS_RECON::IE1) << " e2=" << rq(c, p0 + PS_RECON::IE2)
+                    << " UE1=" << rq(c, u0 + UE1) << " UE2=" << rq(c, u0 + UE2) << " UE=" << rq(c, u0 + UEDEN) << ")";
+                return o.str();
+            };
+            for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+                const amrex::IntVect e = amrex::IntVect::TheDimensionVector(d);
+                const amrex::IntVect fl = tv, fh = tv + e;   // the low and high faces (nodal index)
+                const Real Fl = fls[d](fl, UEDEN), Fh = fls[d](fh, UEDEN);
+                amrex::AllPrint() << std::setprecision(6) << "[FACE-TRACE] step " << tc.step << " stage " << tc.stage << " dir " << d
+                    << ": low face F_E=" << Fl << " F_rho=" << fls[d](fl, URHO) << " F_m1=" << fls[d](fl, UM1RHO1)
+                    << " | high face F_E=" << Fh << " F_rho=" << fls[d](fh, URHO) << " F_m1=" << fls[d](fh, UM1RHO1)
+                    << " | -(Fh-Fl)/dx*dt=" << -(Fh - Fl) / dx[d] * dt << "\n"
+                    << "    left nbr " << edge(rqs[d], tv - e, true) << "\n"
+                    << "    cell     " << edge(rqs[d], tv, false) << " " << edge(rqs[d], tv, true) << "\n"
+                    << "    right nbr " << edge(rqs[d], tv + e, false) << "\n";
+            }
+        }
+#endif
 
         // ---- Pass 2: LeVeque limited correction fluxes (docs §3). ----
         //  F̃_f = Σ_l w_l ½|s_l|(1−|s_l|Δt/Δx) φ(θ_l) W_l, one scalar φ per
@@ -1814,6 +1849,22 @@ PS_umeth(const Box& bx,
         //  needs no wp-specific data.  The first-order UE1/UE2 phase-split
         //  coarse-fine fix-up is not done (gaps ~1e-4, resolution-dominated).
         //  docs §4.9.
+#if !defined(AMREX_USE_GPU)
+        //  Follow-up 31, D4: the traced cell's final face fluxes of the
+        //  mixture energy and its rate, after every term.  Host only.
+        if (ps_trace_cell_on(ps_trace_ctx().level) && bx.contains(ps_trace_cell_iv())) {
+            const amrex::IntVect tv = ps_trace_cell_iv();
+            const PsTraceCtx& tc = ps_trace_ctx();
+            amrex::Array4<const Real> fls[AMREX_SPACEDIM] = { AMREX_D_DECL(amrex::Array4<const Real>(flx1), amrex::Array4<const Real>(flx2), amrex::Array4<const Real>(flx3)) };
+            amrex::AllPrint pr; pr.SetPrecision(6);
+            pr << "[FACE-TRACE] step " << tc.step << " stage " << tc.stage << " final:";
+            for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+                const amrex::IntVect e = amrex::IntVect::TheDimensionVector(d);
+                pr << " dir " << d << " F_E lo=" << fls[d](tv, UEDEN) << " hi=" << fls[d](tv + e, UEDEN);
+            }
+            pr << " | dsdt_E*dt=" << dsdt_arr(tv, UEDEN) * dt << " dsdt_E1*dt=" << dsdt_arr(tv, UE1) * dt << "\n";
+        }
+#endif
     } // ===== end wave-propagation interior =====
 }
 

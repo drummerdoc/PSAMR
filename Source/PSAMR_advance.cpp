@@ -922,7 +922,9 @@ PSAMR::PSAMR_advance (Real time,
             if (s > 0 || imex) { MultiFab::Copy(Sborder, S_new, 0, 0, NVAR, 0); }
             if (s > 0 || imex || level > 0) { rk_fill(Sborder, ts, s + 1, amr_iteration, amr_ncycle); }
             ps_cell_inject(Sborder, level, parent->levelSteps(level), s + 1);   // follow-up 31, D3 test hook; inert without PSAMR.ps_inject_cell
+            ps_trace_ctx() = PsTraceCtx{level, parent->levelSteps(level), s + 1};   // follow-up 31, D4: the face trace's context
             rhs(s, Sborder, ts);
+            ps_trace_ctx() = PsTraceCtx{};
             { std::string lb = "stage " + std::to_string(s + 1) + " in"; cell_trace(Sborder, lb.c_str());
               lb = "stage " + std::to_string(s + 1) + " rate x c dt"; rate_trace(*rkk[s], Sborder, tab[s].c * dt, lb.c_str()); }
             MultiFab::Saxpy(S_new, tab[s].c * dt, *rkk[s], 0, 0, NVAR, 0);

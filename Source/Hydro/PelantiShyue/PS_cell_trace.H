@@ -36,6 +36,12 @@ inline int ps_trace_cell_level() { static const int l = ps_dial_int("ps_trace_le
 inline int ps_trace_line_dir() { static const int d = ps_dial_int("ps_trace_line_dir", -1); return d; }
 inline int ps_trace_line_n()   { static const int n = ps_dial_int("ps_trace_line_n", 0); return n; }
 inline bool ps_trace_cell_on(int level) { return ps_trace_cell_iv()[0] > -1000000 && level == ps_trace_cell_level(); }
+// The level, level step and stage of the hydro rate being computed, set
+// by the stage loop around rhs() (PSAMR_advance.cpp) and read by the
+// face trace inside PS_umeth (follow-up 31, D4); level -1 outside.
+// Host side only.
+struct PsTraceCtx { int level = -1; int step = -1; int stage = 0; };
+inline PsTraceCtx& ps_trace_ctx() { static PsTraceCtx c; return c; }
 
 inline void ps_cell_trace(const amrex::MultiFab& S, int level, int step, const char* label)
 {
