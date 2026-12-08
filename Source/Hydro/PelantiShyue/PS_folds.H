@@ -213,5 +213,48 @@ ps_apply_vanish_fold(amrex::MultiFab& S_new, int nghost = 0)
     }
 }
 
+// -----------------------------------------------------------------
+//  ps_apply_ghost_fold (follow-up 31, the ghost remedy; dial
+//  PSAMR.ps_ghost_fold, 0): the vanish fold above, applied to a fine
+//  level's freshly filled ghost cells inside the domain, after the ghost
+//  repair.  The coarse-fine fill limits each slot on its own, so a ghost
+//  can hold a phase's energy with a round-off mass (J5: m1 +3e-19 or
+//  -9e-20 by the sign of a rounding error, UE1 -400 J/m3 either way) or
+//  with a mass far below any state (m1 5e-5, e1 -8e6 J/kg); the valid
+//  cells are folded after every stage, the ghosts were not.  The caller
+//  restores the valid region; the ghosts outside the domain (physical and
+//  periodic) are restored here, so boundary conditions are untouched.
+//  The fold counters count these ghost folds too (host builds).
+// -----------------------------------------------------------------
+inline int ps_ghost_fold_dial()
+{
+    static const int v = []() -> int {
+        const int d = ps_dial_int("ps_ghost_fold", 0);
+        if (d != 0 && d != 1) { amrex::Abort("PSAMR.ps_ghost_fold must be 0 or 1"); }
+        return d; }();
+    return v;
+}
+
+inline void
+ps_apply_ghost_fold(amrex::MultiFab& S, const amrex::Box& domain)
+{
+    if (ps_ghost_fold_dial() == 0 || S.nGrow() == 0) return;
+    BL_PROFILE("PS::ps_apply_ghost_fold()");
+    const int ng = S.nGrow();
+    amrex::MultiFab keep(S.boxArray(), S.DistributionMap(), S.nComp(), ng, amrex::MFInfo().SetArena(amrex::The_Async_Arena()));
+    amrex::MultiFab::Copy(keep, S, 0, 0, S.nComp(), ng);
+    ps_apply_vanish_fold(S, ng);
+    const int nc = S.nComp();
+    for (amrex::MFIter mfi(S); mfi.isValid(); ++mfi) {
+        const amrex::BoxList outside = amrex::boxDiff(mfi.fabbox(), domain);
+        amrex::Array4<amrex::Real> const& u = S.array(mfi);
+        amrex::Array4<amrex::Real const> const& k0 = keep.const_array(mfi);
+        for (const amrex::Box& b : outside) {
+            amrex::ParallelFor(b, nc, [=] AMREX_GPU_DEVICE (int i, int j, int k, int n) noexcept
+            { u(i, j, k, n) = k0(i, j, k, n); });
+        }
+    }
+}
+
 #endif // USE_PS_HYDRO
 #endif // PS_FOLDS_H

@@ -2065,6 +2065,7 @@ PSAMR::rk_repair_ghosts (amrex::MultiFab& S)
     amrex::MultiFab::Copy(rk_interior, S, 0, 0, NVAR, 0);
     ps_ghost_residue(S, grids, geom.Domain(), level, EOS::rho_min(), ps_presence_params().alpha_vanish);   // follow-up 31, R3: reads only, inert without PSAMR.ps_trace_cell
     clean_state(S, S.nGrow(), false);
+    if (level > 0) { ps_apply_ghost_fold(S, geom.Domain()); }   // follow-up 31, the ghost remedy (PSAMR.ps_ghost_fold, 0)
     amrex::MultiFab::Copy(S, rk_interior, 0, 0, NVAR, 0);
 }
 
