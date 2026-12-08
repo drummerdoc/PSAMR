@@ -761,13 +761,14 @@ PS_umeth(const Box& bx,
     };
     const int wp_mass_pos = ps_wp_mass_pos_cached();
 
-    // PSAMR.ps_wp_edge_domain (0): under ps_wp_order=4, 1 = an edge whose
+    // PSAMR.ps_wp_edge_domain (1 since 8 December 2026; 0 restores the
+    // earlier test): under ps_wp_order=4, 1 = an edge whose
     // present phase has a density outside the EOS domain [rho_min,
     // rho_max] or a specific energy outside the presence band [e_deg_lo,
     // e_deg_hi] is inadmissible, and the cell takes its raw averages in
     // that direction (follow-up 31, D5; counted as recon_edge_dom).
     static const int wp_edge_domain = []() -> int {
-        const int v = ps_dial_int("ps_wp_edge_domain", 0);
+        const int v = ps_dial_int("ps_wp_edge_domain", 1);
         if (v != 0 && v != 1) { amrex::Abort("PSAMR.ps_wp_edge_domain must be 0 or 1"); }
         return v; }();
 
