@@ -57,7 +57,8 @@ enum Site : int {
 enum Cause : int {
     CAUSE_NOROOT_LO = 1,  // e below the coldest reachable state on the branch
     CAUSE_NOROOT_HI = 2,  // e above the hottest reachable state on the branch
-    CAUSE_N         = 3
+    CAUSE_EMIX      = 3,  // the resync's tripwire: the mixture energy is outside the presence band (follow-up 31)
+    CAUSE_N         = 4
 };
 
 constexpr int NREC = 64;
@@ -144,14 +145,14 @@ struct Scope {
     Scope& operator=(const Scope&) = delete;
 };
 
-//  Called by ps_eos_noroot on the device.
+//  A refusal with its cause given (ps_eos_noroot through record below;
+//  the resync's tripwire with CAUSE_EMIX, phase 0 = the mixture).
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
-void record(double rho, double e, double e_bound, int phase) noexcept
+void record_cause(double rho, double e, int cause, int phase) noexcept
 {
     AMREX_IF_ON_DEVICE((
         const Slot s = g_slot[slot_index()];
         const bool scoped = (s.site != SITE_UNSCOPED);
-        const int cause = (e <= e_bound) ? CAUSE_NOROOT_LO : CAUSE_NOROOT_HI;
         const unsigned long long w = scoped
             ? pack(s.i, s.j, s.k, s.site, s.dir, s.side, cause)
             : pack(8191 - OFF, 8191 - OFF, 8191 - OFF, SITE_UNSCOPED, -1, -1, cause);
@@ -163,7 +164,14 @@ void record(double rho, double e, double e_bound, int phase) noexcept
             g_store.rec[n].e = e;    g_store.rec[n].phase = phase;
         }
     ))
-    AMREX_IF_ON_HOST((amrex::ignore_unused(rho, e, e_bound, phase);))
+    AMREX_IF_ON_HOST((amrex::ignore_unused(rho, e, cause, phase);))
+}
+
+//  Called by ps_eos_noroot on the device.
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+void record(double rho, double e, double e_bound, int phase) noexcept
+{
+    record_cause(rho, e, (e <= e_bound) ? CAUSE_NOROOT_LO : CAUSE_NOROOT_HI, phase);
 }
 
 #define HEM_DEVFAIL_SCOPE(name, ...) ::hem::devfail::Scope name(__VA_ARGS__)

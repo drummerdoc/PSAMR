@@ -26,6 +26,7 @@
 #include <AMReX_Array4.H>
 #include <AMReX_GpuQualifiers.H>
 #include <AMReX_Print.H>
+#include <iomanip>
 #include <AMReX_BLProfiler.H>
 #include <cmath>
 #include <algorithm>   // std::max / std::min
@@ -125,6 +126,17 @@ ps_resync_phase_energy(amrex::MultiFab& S_new, int nghost = 0)
     // orders of headroom; <= 0 disables the test.
     static const Real e_cap_dial = ps_dial_real("ps_phase_e_cap", Real(1.0e9));
     const Real e_cap = e_cap_dial;   // captured by value
+    // PSAMR.ps_resync_trip (1): the tripwire (follow-up 31, the audit of
+    // 8 December 2026).  The resync trusts UEDEN; a mixture internal
+    // energy outside the presence band [e_deg_lo, e_deg_hi] is no state of
+    // CO2, and spreading it into the phases only hides where it came from
+    // (J5: -5.7e12 J/kg from one face flux, spread at A3, cut by the floor,
+    // refused one substep later).  1 = stop: on the host, an abort naming
+    // the cell; on the device, a record in the failure channel (cause
+    // CAUSE_EMIX), read at the next check.  Changes no value; 0 = off.
+    static const int trip_dial = ps_dial_int("ps_resync_trip", 1);
+    const int trip = trip_dial;
+    const Real trip_lo = ps_presence_params().e_deg_lo, trip_hi = ps_presence_params().e_deg_hi;
     for (amrex::MFIter mfi(S_new); mfi.isValid(); ++mfi) {
         const amrex::Box bx = mfi.growntilebox(nghost);
         amrex::Array4<amrex::Real> const& U = S_new.array(mfi);
@@ -141,6 +153,31 @@ ps_resync_phase_energy(amrex::MultiFab& S_new, int nghost = 0)
             const Real m1 = U(i,j,k, UM1RHO1);
             const Real m2 = U(i,j,k, UM2RHO2);
             const Real mm = m1 + m2;
+            if (trip != 0 && std::isfinite(mm) && mm > Real(0.0)) {
+                const Real mx = U(i,j,k, UMX);
+#if (AMREX_SPACEDIM >= 2)
+                const Real my = U(i,j,k, UMY);
+#else
+                const Real my = Real(0.0);
+#endif
+#if (AMREX_SPACEDIM == 3)
+                const Real mz = U(i,j,k, UMZ);
+#else
+                const Real mz = Real(0.0);
+#endif
+                const Real em = (ued - Real(0.5) * (mx*mx + my*my + mz*mz) / mm) / mm;
+                if (!(em >= trip_lo && em <= trip_hi)) {
+                    AMREX_IF_ON_DEVICE((hem::devfail::record_cause(mm, em, hem::devfail::CAUSE_EMIX, 0);))
+                    AMREX_IF_ON_HOST((
+                        amrex::AllPrint() << std::setprecision(9)
+                            << "[PS-RESYNC-TRIP] cell (" << i << "," << j << "," << k << "): the mixture internal energy "
+                            << em << " J/kg is outside the presence band [" << trip_lo << ", " << trip_hi << "]"
+                            << " (rho " << mm << ", UEDEN " << ued << ", UE1 " << ue1 << ", UE2 " << ue2
+                            << ", m1 " << m1 << ", m2 " << m2 << ", alpha1 " << U(i,j,k, UALPHA1) << ")\n";
+                        amrex::Abort("PSAMR: the phase-energy resync's tripwire (PSAMR.ps_resync_trip; follow-up 31)");
+                    ))
+                }
+            }
             // Split credibility test (see the block comment).
             bool split_ok = true;
             if (e_cap > Real(0.0)) {

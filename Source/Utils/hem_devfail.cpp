@@ -15,7 +15,7 @@ namespace devfail {
 
 #if defined(AMREX_USE_CUDA)
 __device__ Slot  g_slot[NSLOT];
-__device__ Store g_store = { ULLONG_MAX, 0ULL, {0ULL, 0ULL, 0ULL}, {} };
+__device__ Store g_store = { ULLONG_MAX, 0ULL, {0ULL, 0ULL, 0ULL, 0ULL}, {} };
 
 namespace {
 const char* site_name(int s)
@@ -51,7 +51,8 @@ std::string decode(unsigned long long w)
            << " ((i,j,k) is the face's nodal index)";
     }
     os << ", cause: " << (cause == CAUSE_NOROOT_LO ? "e below the coldest reachable state on the branch"
-                                                   : "e above the hottest reachable state on the branch");
+                        : cause == CAUSE_NOROOT_HI ? "e above the hottest reachable state on the branch"
+                        : "the mixture internal energy outside the presence band (the phase-energy resync's tripwire)");
     return os.str();
 }
 }   // namespace
@@ -68,7 +69,8 @@ void check(const char* where, int level, int step)
     std::ostringstream os;
     os << "\n[PS-DEVFAIL] the device refused " << h.nfail << " EOS quer"
        << (h.nfail == 1 ? "y" : "ies") << " (no root: " << h.ncause[CAUSE_NOROOT_LO]
-       << " below, " << h.ncause[CAUSE_NOROOT_HI] << " above the branch's reachable range)\n"
+       << " below, " << h.ncause[CAUSE_NOROOT_HI] << " above the branch's reachable range; "
+       << h.ncause[CAUSE_EMIX] << " mixture energies outside the presence band at the resync)\n"
        << "  found at the check \"" << where << "\", level " << level << ", level step " << step
        << " (the refusal happened at or since the previous check)\n"
        << "  first by (k, j, i) order: " << decode(h.wmin) << "\n";
@@ -81,7 +83,7 @@ void check(const char* where, int level, int step)
     for (int n = 0; n < nshow; ++n) {
         os << "    " << decode(h.rec[n].word) << "\n"
            << "      rho = " << h.rec[n].rho << " kg/m^3  e = " << h.rec[n].e << " J/kg  branch = "
-           << (h.rec[n].phase == 1 ? "LIQUID" : "VAPOR") << "\n";
+           << (h.rec[n].phase == 1 ? "LIQUID" : h.rec[n].phase == 2 ? "VAPOR" : "MIXTURE") << "\n";
     }
     os << "  On the host this query aborts at once (ps_eos_noroot); on the device\n"
        << "  amrex::Abort is a no-op under NDEBUG, so the run is stopped here.\n";
