@@ -83,12 +83,13 @@ inline void ps_cell_trace(const amrex::MultiFab& S, int level, int step, const c
 #endif
         const amrex::Real e1 = (m1 > 0.0) ? get(UE1) / m1 - ke : 0.0;
         const amrex::Real e2 = (m2 > 0.0) ? get(UE2) / m2 - ke : 0.0;
+        const amrex::Real em = get(UEDEN) / rho - ke;   // the mixture's (follow-up 31, D2)
         amrex::AllPrint() << std::setprecision(9) << "[CELL-TRACE] step " << step << " " << label
                           << (ln > 0 ? " off=" : "") << (ln > 0 ? std::to_string(off) : std::string(""))
                           << (pass == 1 ? " ghost" : "")
                           << ": a1=" << a1 << " m1=" << m1 << " rho1=" << (a1 > 0.0 ? m1 / a1 : -1.0) << " e1=" << e1
                           << " | m2=" << m2 << " rho2=" << (a1 < 1.0 ? m2 / (1.0 - a1) : -1.0) << " e2=" << e2
-                          << " | rho=" << rho << " ux=" << ux << "\n";
+                          << " | rho=" << rho << " emix=" << em << " ux=" << ux << "\n";
         found = true;
         if (pass == 1) break;
     }

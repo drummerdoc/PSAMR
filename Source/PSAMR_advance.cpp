@@ -685,17 +685,17 @@ PSAMR::PSAMR_advance (Real time,
         diag_mass(S, "A2 post mass resync", true);
         PS_CELL_PROBE(S, "A2 post mixture resync ");
         ps_resync_phase_energy(S, ng);
-        PS_CELL_PROBE(S, "A3 post phase-E resync ");  // UE1 + UE2 == UEDEN after C-F interp/regrid
+        PS_CELL_PROBE(S, "A3 post phase-E resync "); cell_trace(S, "A3 post phase-E resync");   // follow-up 31, D2  // UE1 + UE2 == UEDEN after C-F interp/regrid
         // Folds run before the floor, as in the standalone's clamp_cons6:
         // ps_apply_floor is what raises e_k to meet the temperature floor,
         // and it must see the cells the folds have just rewritten.
         // See docs/MODEL_AND_ALGORITHM.md §8.5.
         ps_apply_vanish_fold(S, ng);
-        PS_CELL_PROBE(S, "A5 post VANISH fold    ");
+        PS_CELL_PROBE(S, "A5 post VANISH fold    "); cell_trace(S, "A5 post vanish fold");   // follow-up 31, D2
         ps_apply_tfloor_fold(S, ng);          // must follow the vanish fold
-        PS_CELL_PROBE(S, "A6 post TFLOOR fold    ");
+        PS_CELL_PROBE(S, "A6 post TFLOOR fold    "); cell_trace(S, "A6 post tfloor fold");   // follow-up 31, D2
         ps_apply_floor(S, ng);
-        PS_CELL_PROBE(S, "A7 post FLOOR          ");          // positivity floor
+        PS_CELL_PROBE(S, "A7 post FLOOR          "); cell_trace(S, "A7 post floor");   // follow-up 31, D2          // positivity floor
         clean_state(S, ng, false);   // intermediate: skip the UTEMP diagnostic sweep
         diag_mass(S, "B post floor/fold/clean");
         PS_CELL_PROBE(S, "B  post clean_state    ");
