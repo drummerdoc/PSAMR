@@ -3413,6 +3413,55 @@ removing the class.  Still open for Marc: the resync tripwire, the ghost
 remedy (the vanish fold on ghost cells, or an exact clamp in the
 limiter), the floor's refused vapour state.
 
+\paragraph{The resync tripwire (8--9 December 2026; \code{e0a62f2b}; the
+audit's (g)).}  \code{PSAMR.ps\_resync\_trip} (1; 0 = off): before the
+phase-energy resync, a cell whose mixture internal energy is outside the
+presence band $[-2\times10^{6}, 2\times10^{7}]$\,J/kg stops the run: on
+the host an abort naming the cell and its state, on the device a record
+in the failure channel under a new cause (\code{CAUSE\_EMIX}), read at
+the next check.  It changes no value; the Mac cycle and the XC2D gate at
+the new defaults (\code{t1}, \code{g0x}) are bitwise and nothing trips.
+Predictions, both with the edge check off: the planted host replay and
+the device replay stop at the resync of substep 5693's post-hydro
+reaction, naming $(96,140,94)$ with a mixture energy near
+$-5.7\times10^{12}$\,J/kg, one substep before the old ctoprim refusal;
+falsifier, a first stop anywhere else.  Both hold.  Host
+(\code{fu31\_trip}): ``[PS-RESYNC-TRIP] cell (96,140,94): the mixture
+internal energy $-5.68926956\times10^{12}$\,J/kg'', with UEDEN
+$-2.44\times10^{14}$\,J/m$^3$ against $U_{E1} = -3.4\times10^{3}$ and
+$U_{E2} = 4.8\times10^{6}$, after that reaction's A2.  Device (peart at
+\code{6eb8394b}, \code{run\_ptrip}): one record, cause the mixture
+energy, cell $(96,140,94)$ at the floors' scope, $\rho = 42.825$,
+$e = -5.68933\times10^{12}$, found at check B of the same reaction.  (The
+channel's headline still says ``refused an EOS query'' for this cause; a
+wording to fix.)
+
+\paragraph{The ghost fold (8--9 December 2026; \code{6eb8394b}; the
+audit's preferred ghost remedy).}  \code{PSAMR.ps\_ghost\_fold} (0): on
+levels above 0, after the ghost repair, the vanish fold (vanish, vacuum,
+corridor-density reap, energy reap) on the ghost cells inside the
+domain; ghosts outside it are put back.  Predictions: (1) dial 0, the
+reference cycle bitwise; (2) dial 1, single-level runs bitwise, two-level
+runs changed only where a ghost folds; (3) dial 1, unplanted host replay
+with the edge check off: the event ghost carries no liquid at any stage
+entry and the run passes steps 1424--1426; (4) the same on the device to
+step 1450 with no refusal.  Falsifiers: the ghost shows liquid; any
+refusal.  All hold, (2) more strongly than predicted: the whole
+reference set, the two-level advection and XC2D runs included, is
+bitwise identical to ref at dial 1 (\code{g1}, \code{g1x}).  (3):
+\code{fu31\_gfold}, the ghost $(95,140,94)$ has $\alpha_1 = m_1 = 0$ at
+all 30 stage entries of substeps 5689--5698 (both the round-off residues
+and the degenerate liquid with real mass are folded), and steps
+1424--1426 pass at $\Delta t = 6.81\times10^{-6}$\,s.  (4): peart,
+\code{run\_pgfold}, no device refusal, to step 1450 at $\Delta t =
+6.45\times10^{-6}$\,s.  So the ghost fold alone, with the edge check off,
+lets the event pass on both machines, by removing the trigger at its
+source rather than bounding its edge.  Recommendation (Claude): default
+1; it is Marc's decision.  Open: the floor's refused vapour state; the
+mixture-mass mismatch the ghosts carry ($m_2 = 43.0155$ against $\rho =
+42.9920$ at the folded ghost, URHO and the phase masses interpolated
+apart), which no fold touches.
+
 \paragraph{Open for Marc (as of D5; the default since decided, above).}  The default of \code{ps\_wp\_edge\_domain};
 whether to add the resync tripwire; the ghost remedy (the fold on ghosts
 or the limiter clamp, or neither); the floor's refused vapour state.
