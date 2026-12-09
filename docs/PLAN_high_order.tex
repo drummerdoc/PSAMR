@@ -3463,6 +3463,28 @@ mixture-mass mismatch the ghosts carry ($m_2 = 43.0155$ against $\rho =
 42.9920$ at the folded ghost, URHO and the phase masses interpolated
 apart), which no fold touches.
 
+\paragraph{The ghosts' mixture-mass resync (9 December 2026;
+\code{90cdea3d}; Marc's go).}  \code{PSAMR.ps\_ghost\_mass\_resync} (0):
+after the ghost fold, \code{ps\_resync\_mixture\_mass} on the ghost cells
+inside the domain, the valid cells' rule (URHO from the phase masses).
+Predictions: dial 0 bitwise; dial 1, single-level runs bitwise and
+two-level runs changed by a small amount; the J5 replay at the new
+defaults passes steps 1424--1426 with the event ghost's $m_2$ equal to
+its URHO.  Results.  Dial 0: bitwise.  Dial 1: the 1-D and tube runs
+bitwise; the two-level advection runs move by $3$--$9\times10^{-14}$ of
+range (round-off); the three order-4 XC2D runs move by about
+$5\times10^{-3}$ of range in the level-0 velocities ($0.037$ of
+$7.5$\,m/s after 40 steps) and $5\times10^{-4}$ in every level-1 field;
+\code{xc\_bare} (order 2, no stage fills) is bitwise.  So in XC2D the
+ghosts' mixture density and phase masses are apart well beyond
+round-off, and closing the gap is a truncation-level change of the
+coarse-fine coupling, not round-off.  J5 (\code{fu31\_mr}, 16 ranks to
+step 1426): no trip, no refusal; the event ghost's $m_2$ equals its URHO
+at every stage entry ($43.0154799$ and $43.0154799$ at substep 5689
+stage 1, where they were $43.0155$ and $42.9920$).  Which XC2D answer is
+the better one is not shown: no reference solution separates them.
+Default left at 0 pending Marc.
+
 \paragraph{Open for Marc (as of D5; the default since decided, above).}  The default of \code{ps\_wp\_edge\_domain};
 whether to add the resync tripwire; the ghost remedy (the fold on ghosts
 or the limiter clamp, or neither); the floor's refused vapour state.
