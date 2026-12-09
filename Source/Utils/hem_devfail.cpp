@@ -67,12 +67,16 @@ void check(const char* where, int level, int step)
     if (h.nfail == 0) { return; }
 
     std::ostringstream os;
-    os << "\n[PS-DEVFAIL] the device refused " << h.nfail << " EOS quer"
-       << (h.nfail == 1 ? "y" : "ies") << " (no root: " << h.ncause[CAUSE_NOROOT_LO]
-       << " below, " << h.ncause[CAUSE_NOROOT_HI] << " above the branch's reachable range; "
-       << h.ncause[CAUSE_EMIX] << " mixture energies outside the presence band at the resync)\n"
+    const unsigned long long nroot = h.ncause[CAUSE_NOROOT_LO] + h.ncause[CAUSE_NOROOT_HI];
+    const unsigned long long nemix = h.ncause[CAUSE_EMIX];
+    os << "\n[PS-DEVFAIL] the device recorded " << h.nfail << " failure"
+       << (h.nfail == 1 ? "" : "s") << ": " << nroot << " EOS quer" << (nroot == 1 ? "y" : "ies")
+       << " refused (no root: " << h.ncause[CAUSE_NOROOT_LO] << " below, "
+       << h.ncause[CAUSE_NOROOT_HI] << " above the branch's reachable range), "
+       << nemix << " mixture energ" << (nemix == 1 ? "y" : "ies")
+       << " outside the presence band at the phase-energy resync (its tripwire)\n"
        << "  found at the check \"" << where << "\", level " << level << ", level step " << step
-       << " (the refusal happened at or since the previous check)\n"
+       << " (the failure happened at or since the previous check)\n"
        << "  first by (k, j, i) order: " << decode(h.wmin) << "\n";
     const int nrec = int(std::min<unsigned long long>(h.nfail, NREC));
     std::sort(h.rec, h.rec + nrec, [](const Rec& a, const Rec& b) { return a.word < b.word; });
@@ -83,12 +87,15 @@ void check(const char* where, int level, int step)
     for (int n = 0; n < nshow; ++n) {
         os << "    " << decode(h.rec[n].word) << "\n"
            << "      rho = " << h.rec[n].rho << " kg/m^3  e = " << h.rec[n].e << " J/kg  branch = "
-           << (h.rec[n].phase == 1 ? "LIQUID" : h.rec[n].phase == 2 ? "VAPOR" : "MIXTURE") << "\n";
+           << (h.rec[n].phase == 1 ? "LIQUID" : h.rec[n].phase == 2 ? "VAPOR" : "none (the mixture)") << "\n";
     }
-    os << "  On the host this query aborts at once (ps_eos_noroot); on the device\n"
-       << "  amrex::Abort is a no-op under NDEBUG, so the run is stopped here.\n";
+    os << "  On the host each of these aborts at once (a refused query in ps_eos_noroot,\n"
+       << "  the tripwire as [PS-RESYNC-TRIP]); on the device amrex::Abort is a no-op\n"
+       << "  under NDEBUG, so the run is stopped here.\n";
     amrex::AllPrint() << os.str();
-    amrex::Abort("PS-DEVFAIL: a device kernel refused an EOS query");
+    amrex::Abort(nemix == 0 ? "PS-DEVFAIL: a device kernel refused an EOS query"
+                 : nroot == 0 ? "PS-DEVFAIL: the phase-energy resync's tripwire fired on the device"
+                 : "PS-DEVFAIL: a device kernel refused an EOS query and the phase-energy resync's tripwire fired");
 #else
     amrex::ignore_unused(where, level, step);
 #endif
