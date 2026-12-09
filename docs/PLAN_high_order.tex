@@ -3485,6 +3485,37 @@ stage 1, where they were $43.0155$ and $42.9920$).  Which XC2D answer is
 the better one is not shown: no reference solution separates them.
 Default left at 0 pending Marc.
 
+\paragraph{The mass-resync dial against a fine reference (9 December
+2026; Marc's go).}  Total mass cannot separate the two dials: reflux makes
+the coarse-fine exchange conservative for any ghost values, and the valid
+cells' URHO is reset from the phase masses every step.  What the dial
+changes is the ghost velocity, formed as momentum over the ghost's URHO.
+The measure is instead the distance of each two-level XC2D answer (order
+4, quartic-limited fill) from a uniform $256^2$ run at the fine time step,
+level 1 at the same indices and level 0 against the reference averaged
+$2\times2$, as mean and largest absolute differences over the reference's
+range (scripts \code{mac\_xcref.sh}, \code{xc\_ref\_compare.py}).  Rule set
+before the runs: a dial wins if its error is more than 10\% smaller in most
+fields on both levels at both times.  Predictions: the total-mass
+histories agree apart from the boundary flow (holds: the open boundaries
+add $0.13$ to $546.8$ by $t=2\times10^{-4}$\,s, the dials differ by
+$2\times10^{-6}$); on level 1 the two runs are farther from the reference
+than from each other, so level 1 does not decide (refuted: it decides).
+Results, after 40 coarse steps and at the deck's stop time $2\times10^{-4}$\,s
+(56 coarse steps; the 160-step runs stopped there): on level 1, dial 0 is
+closer to the reference in every field by 11--13\% at both times (density
+$7.01$ against $7.84\times10^{-6}$, $x$-velocity $3.25$ against
+$3.61\times10^{-4}$ at 40 steps; $3.68$ against $4.14\times10^{-4}$ at the
+stop time), the dials' own difference being about a ninth of dial 0's
+error and of one sign everywhere; on level 0, dial 0 is closer in mean
+difference in every field but by 0.1--7\% (pressure the largest), short of
+the rule's 10\%.  So by the rule neither dial wins, and the evidence
+points one way: closing the ghosts' mass gap makes the two-level answer
+about 12\% farther from the fine reference on the fine level.  A likely
+reading, not tested: momentum and URHO are filled by the same limited
+interpolation, so their quotient is the better ghost velocity.  The
+measurement supports keeping the default at 0; the decision is Marc's.
+
 \paragraph{Open for Marc (as of D5; the default since decided, above).}  The default of \code{ps\_wp\_edge\_domain};
 whether to add the resync tripwire; the ghost remedy (the fold on ghosts
 or the limiter clamp, or neither); the floor's refused vapour state.
