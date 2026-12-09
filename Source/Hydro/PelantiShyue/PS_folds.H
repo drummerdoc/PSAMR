@@ -215,7 +215,7 @@ ps_apply_vanish_fold(amrex::MultiFab& S_new, int nghost = 0)
 
 // -----------------------------------------------------------------
 //  ps_apply_ghost_fold (follow-up 31, the ghost remedy; dial
-//  PSAMR.ps_ghost_fold, 0): the vanish fold above, applied to a fine
+//  PSAMR.ps_ghost_fold, 1 since 9 December 2026 (Marc); 0 = off): the vanish fold above, applied to a fine
 //  level's freshly filled ghost cells inside the domain, after the ghost
 //  repair.  The coarse-fine fill limits each slot on its own, so a ghost
 //  can hold a phase's energy with a round-off mass (J5: m1 +3e-19 or
@@ -229,7 +229,7 @@ ps_apply_vanish_fold(amrex::MultiFab& S_new, int nghost = 0)
 inline int ps_ghost_fold_dial()
 {
     static const int v = []() -> int {
-        const int d = ps_dial_int("ps_ghost_fold", 0);
+        const int d = ps_dial_int("ps_ghost_fold", 1);
         if (d != 0 && d != 1) { amrex::Abort("PSAMR.ps_ghost_fold must be 0 or 1"); }
         return d; }();
     return v;
