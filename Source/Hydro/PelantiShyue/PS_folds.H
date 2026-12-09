@@ -23,6 +23,7 @@
 #include "PS_util.H"       // ps_kinetic_energy, ps_pack_v6 / ps_unpack_v6
 #include "PS_counters.H"   // PsCounters (fold audit, floor and sweep counters)
 #include "PS_dials.H"      // ps_dial_int / ps_dial_real (PSAMR.* reads)
+#include "PS_floors.H"     // ps_resync_mixture_mass (the ghost mass resync, follow-up 31)
 #include <AMReX_Array4.H>
 #include <AMReX_GpuQualifiers.H>
 #include <AMReX_Print.H>
@@ -235,15 +236,32 @@ inline int ps_ghost_fold_dial()
     return v;
 }
 
+//  PSAMR.ps_ghost_mass_resync (0): 1 = after the fold, the ghosts' mixture
+//  density is re-derived from their phase masses (ps_resync_mixture_mass,
+//  the valid cells' rule: the phase pair is the trusted copy).  The fill
+//  interpolates URHO and the phase masses apart (J5's event ghost: m1 + m2
+//  = 43.0155 against URHO 42.9920), and u = mom/URHO reads the mismatch.
+//  Runs with the fold or alone.
+inline int ps_ghost_mass_resync_dial()
+{
+    static const int v = []() -> int {
+        const int d = ps_dial_int("ps_ghost_mass_resync", 0);
+        if (d != 0 && d != 1) { amrex::Abort("PSAMR.ps_ghost_mass_resync must be 0 or 1"); }
+        return d; }();
+    return v;
+}
+
 inline void
 ps_apply_ghost_fold(amrex::MultiFab& S, const amrex::Box& domain)
 {
-    if (ps_ghost_fold_dial() == 0 || S.nGrow() == 0) return;
+    const bool fold = (ps_ghost_fold_dial() != 0), mres = (ps_ghost_mass_resync_dial() != 0);
+    if ((!fold && !mres) || S.nGrow() == 0) return;
     BL_PROFILE("PS::ps_apply_ghost_fold()");
     const int ng = S.nGrow();
     amrex::MultiFab keep(S.boxArray(), S.DistributionMap(), S.nComp(), ng, amrex::MFInfo().SetArena(amrex::The_Async_Arena()));
     amrex::MultiFab::Copy(keep, S, 0, 0, S.nComp(), ng);
-    ps_apply_vanish_fold(S, ng);
+    if (fold) { ps_apply_vanish_fold(S, ng); }
+    if (mres) { ps_resync_mixture_mass(S, ng); }
     const int nc = S.nComp();
     for (amrex::MFIter mfi(S); mfi.isValid(); ++mfi) {
         const amrex::BoxList outside = amrex::boxDiff(mfi.fabbox(), domain);
