@@ -4069,6 +4069,47 @@ Falsifier: another exit, or counts an order of magnitude apart (the
 floored liquids then have another source).  No code is changed by this
 record.
 
+\paragraph{The review's measurement, planned (10 December 2026; Marc's
+word ``build it'').}  A host-only audit of the corridor projection,
+\code{PSAMR.ps\_corridor\_audit} (default 0; on host builds only, the
+device build compiles it away).  At 1 it splits every
+(Corridor, Independent) cell the projection meets by exit: kept (probed
+or cached); probe refused on a non-finite state, on density (outside
+\code{rho\_in\_domain}) or on energy (in the domain, no root); host
+inversion failed; no saturated root; $\alpha$ out of $(0,1)$; projected
+onto the saturated density or onto the host's density.  For every
+projection it probes the written state $(\rho_t, e_k)$ on the own branch
+(a pure EOS query, nothing written) and counts the projections that
+leave the phase rootless, by target.  It prints the first 20 such cells
+per rank, and the exit of the traced cell
+(\code{PSAMR.ps\_trace\_cell}, \code{ps\_trace\_level}) whenever the
+projection meets it.  One summary line per reaction sweep, reduced over
+ranks, with the level and level step; the post-regrid sweep's counts
+fall into the next line.  Run (Mac, \code{llvm}, 16 ranks): the
+reference set at dial 0; J5 from \code{chk\_c101422} to step 1428 at
+dial 0 and at dial 1, with the cell (139, 138, 122) of level 2 traced.
+The replay is two steps longer than the review asked, so that it holds
+level-2 step 5709 (the first level-2 step of coarse step 1428).
+Predictions:
+\begin{enumerate}
+\item The reference set is bitwise at dial 0, and J5 at dial 1 is
+      bitwise J5 at dial 0 at step 1428 (the audit writes nothing).
+      Falsifier: any difference.
+\item The traced cell exits at level-2 step 5709 as ``refused on
+      density, projected onto the host's density, made rootless'', with
+      $\rho_t = 42.188$.  Falsifier: any other exit.
+\item Over steps 1423--1426 the projections made rootless are within a
+      factor 3 of the floor's 16\,909 rootless-liquid floorings of the
+      same steps (\code{fu31\_fr}); the floor runs on ghosts and again at
+      regrid, so it may count more.  Falsifier: a factor 10 apart, in
+      which case the floored liquids have another source.
+\item Most of the projections made rootless are density refusals onto
+      a supercritical host.  Falsifier: energy refusals or the saturated
+      target dominate; then the review's mechanism is a side branch.
+\end{enumerate}
+GPU: none; the audit compiles away on the device, and the dial is
+ignored there.
+
 \paragraph{Open for Marc (as of D5; the default since decided, above).}  The default of \code{ps\_wp\_edge\_domain};
 whether to add the resync tripwire; the ghost remedy (the fold on ghosts
 or the limiter clamp, or neither); the floor's refused vapour state.

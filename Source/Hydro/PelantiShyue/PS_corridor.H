@@ -38,6 +38,65 @@
 #include "PS_util.H"
 #include "PS_counters.H"
 #include "PS_constants.H"
+#if !defined(AMREX_USE_GPU)
+#include <AMReX_Print.H>
+#include <AMReX_ParallelDescriptor.H>
+#include <iomanip>
+#include "PS_dials.H"
+#include "PS_cell_trace.H"
+#endif
+
+//  The projection's exit audit (PSAMR.ps_corridor_audit, default 0;
+//  follow-up 31, the review's measurement).  Host builds only: it counts
+//  every (Corridor, Independent) cell the projection meets by exit, and
+//  for every projection probes the written (rho_t, e_k) on the own branch
+//  (a pure EOS query; nothing is written), so the dial changes no number.
+//  Exits 0-1 and 5-9 partition the cells met; 2-4 split the probe's
+//  refusals (which go on to 5-9); 10-11 are the projections of 8-9 that
+//  leave the phase with no root.
+enum PsCorrExit : int {
+    PS_CX_KEPT_CACHED = 0, PS_CX_KEPT = 1,
+    PS_CX_REF_NONFINITE = 2, PS_CX_REF_DENSITY = 3, PS_CX_REF_ENERGY = 4,
+    PS_CX_HOST_FAIL = 5, PS_CX_SAT_NOROOT = 6, PS_CX_ALPHA_OUT = 7,
+    PS_CX_PROJ_SAT = 8, PS_CX_PROJ_HOST = 9,
+    PS_CX_ROOTLESS_SAT = 10, PS_CX_ROOTLESS_HOST = 11, PS_CX_N = 12
+};
+#if !defined(AMREX_USE_GPU)
+inline int ps_corridor_audit_on() { static const int v = ps_dial_int("ps_corridor_audit", 0); return v; }
+inline const char* ps_corr_exit_name(int x)
+{
+    static const char* n[PS_CX_N] = {"kept_cached", "kept", "ref_nonfinite", "ref_density", "ref_energy",
+                                     "host_fail", "sat_noroot", "alpha_out", "proj_sat", "proj_host",
+                                     "rootless_sat", "rootless_host"};
+    return (x >= 0 && x < PS_CX_N) ? n[x] : "?";
+}
+//  The traced cell's exit (PSAMR.ps_trace_cell on PSAMR.ps_trace_level).
+inline void ps_corr_audit_trace(int i, int j, int k, int kc, const char* what,
+                                amrex::Real rk, amrex::Real ek, amrex::Real rt, amrex::Real Th)
+{
+    const int lev = ps_counters().corr_audit_level;
+    if (!ps_trace_cell_on(lev)) return;
+    const amrex::IntVect& iv = ps_trace_cell_iv();
+    if (iv[0] != i || iv[1] != j || (AMREX_SPACEDIM == 3 && iv[AMREX_SPACEDIM-1] != k)) return;
+    amrex::AllPrint() << std::setprecision(10) << "[PS-CORRAUDIT] trace L" << lev << " cell (" << i << "," << j << "," << k
+                      << ") slot " << kc << " exit " << what << " rho_k=" << rk << " e_k=" << ek
+                      << " rho_t=" << rt << " T_host=" << Th << "\n";
+}
+//  Reduced over ranks, printed and reset; called after each reaction sweep.
+inline void ps_corridor_audit_report(int level, int step)
+{
+    if (ps_corridor_audit_on() == 0) return;
+    long* c = ps_counters().corr_audit;
+    amrex::ParallelDescriptor::ReduceLongSum(c, PS_CX_N);
+    long tot = 0; for (int x = 0; x < PS_CX_N; ++x) { tot += c[x]; }
+    if (tot > 0) {
+        amrex::Print() << "[PS-CORRAUDIT] L" << level << " step " << step;
+        for (int x = 0; x < PS_CX_N; ++x) { amrex::Print() << " " << ps_corr_exit_name(x) << "=" << c[x]; }
+        amrex::Print() << "\n";
+    }
+    for (int x = 0; x < PS_CX_N; ++x) { c[x] = 0; }
+}
+#endif
 
 //  The cached form (docs/PLAN_hygiene.md item 3, PSAMR.ps_corridor_cache):
 //  C holds, per cell, the (rho_k, e_k, k) of the last own-branch probe
@@ -87,6 +146,7 @@ void ps_corridor_project(int i, int j, int k,
         if (use_cache && C(i,j,k,0) == rk && C(i,j,k,1) == ek && C(i,j,k,2) == Real(kc)) {
 #if !defined(AMREX_USE_GPU)
             ++ps_counters().corridor_cached;   // the kept verdict of an identical triple
+            if (ps_corridor_audit_on() != 0) { ++ps_counters().corr_audit[PS_CX_KEPT_CACHED]; }
 #endif
             return;
         }
@@ -99,11 +159,20 @@ void ps_corridor_project(int i, int j, int k,
             //  The kept probes, and the liquids kept above T_c (follow-up 17).
             ++ps_counters().corridor_kept;
             if (kc == 1 && Tk > EOS::T_crit()) ++ps_counters().corridor_kept_sc;
+            if (ps_corridor_audit_on() != 0) { ++ps_counters().corr_audit[PS_CX_KEPT]; }
 #endif
             if (use_cache) { C(i,j,k,0) = rk; C(i,j,k,1) = ek; C(i,j,k,2) = Real(kc); }
             return;
         }
         if (use_cache) { C(i,j,k,0) = std::numeric_limits<Real>::quiet_NaN(); }   // not kept: never a skip
+#if !defined(AMREX_USE_GPU)
+        if (ps_corridor_audit_on() != 0) {
+            const int why = !(std::isfinite(rk) && std::isfinite(ek)) ? PS_CX_REF_NONFINITE
+                          : !EOS::rho_in_domain(rk) ? PS_CX_REF_DENSITY : PS_CX_REF_ENERGY;
+            ++ps_counters().corr_audit[why];
+            ps_corr_audit_trace(i, j, k, kc, ps_corr_exit_name(why), rk, ek, Real(-1.0), Real(-1.0));
+        }
+#endif
     }
     const Real ah = (kc == 1) ? a2 : a1, mh = (kc == 1) ? m2 : m1;
     const Real Eh = U(i,j,k, (kc == 1) ? UE2 : UE1);
@@ -116,6 +185,10 @@ void ps_corridor_project(int i, int j, int k,
     if (!EOS::REY2PTS_phase_try(rho_h, e_h, Yq, host_br, Ph, Th, Sh)) {
 #if !defined(AMREX_USE_GPU)
         ++ps_counters().corridor_host_fail;
+        if (ps_corridor_audit_on() != 0) {
+            ++ps_counters().corr_audit[PS_CX_HOST_FAIL];
+            ps_corr_audit_trace(i, j, k, kc, "host_fail", rho_h, e_h, Real(-1.0), Real(-1.0));
+        }
 #endif
         return;
     }
@@ -130,6 +203,10 @@ void ps_corridor_project(int i, int j, int k,
         if (!has_root || !(rt > Real(0.0))) {
 #if !defined(AMREX_USE_GPU)
             ++ps_counters().corridor_noroot;
+            if (ps_corridor_audit_on() != 0) {
+                ++ps_counters().corr_audit[PS_CX_SAT_NOROOT];
+                ps_corr_audit_trace(i, j, k, kc, "sat_noroot", Real(-1.0), Real(-1.0), Real(-1.0), Th);
+            }
 #endif
             return;
         }
@@ -142,10 +219,41 @@ void ps_corridor_project(int i, int j, int k,
     //  a corrupted phase-energy split to the host, which then aborted.)
     const Real mk = (kc == 1) ? m1 : m2;
     const Real ak_new = mk / rt;
-    if (!(ak_new > Real(0.0)) || !(ak_new < Real(1.0))) return;
+    if (!(ak_new > Real(0.0)) || !(ak_new < Real(1.0))) {
+#if !defined(AMREX_USE_GPU)
+        if (ps_corridor_audit_on() != 0) {
+            ++ps_counters().corr_audit[PS_CX_ALPHA_OUT];
+            ps_corr_audit_trace(i, j, k, kc, "alpha_out", Real(-1.0), Real(-1.0), rt, Th);
+        }
+#endif
+        return;
+    }
     U(i,j,k, UALPHA1) = (kc == 1) ? ak_new : Real(1.0) - ak_new;
 #if !defined(AMREX_USE_GPU)
     ++ps_counters().corridor_projected;
+    if (ps_corridor_audit_on() != 0) {
+        const bool to_host = !(Th < EOS::T_crit());
+        ++ps_counters().corr_audit[to_host ? PS_CX_PROJ_HOST : PS_CX_PROJ_SAT];
+        //  The written state on the own branch: a pure query, nothing written.
+        const Real ek_out = U(i,j,k, (kc == 1) ? UE1 : UE2) / mk - ke;
+        Real Pq, Tq, Sq;
+        const hem::Phase3 own_q = (kc == 1) ? hem::Phase3::Liquid : hem::Phase3::Vapor;
+        const bool root_out = EOS::REY2PTS_phase_try(rt, ek_out, Yq, own_q, Pq, Tq, Sq);
+        if (!root_out) {
+            ++ps_counters().corr_audit[to_host ? PS_CX_ROOTLESS_HOST : PS_CX_ROOTLESS_SAT];
+            if (ps_counters().corr_audit_printed < 20) {
+                ++ps_counters().corr_audit_printed;
+                amrex::AllPrint() << std::setprecision(10) << "[PS-CORRAUDIT] rootless L" << ps_counters().corr_audit_level
+                                  << " cell (" << i << "," << j << "," << k << ") slot " << kc
+                                  << (to_host ? " target host" : " target sat")
+                                  << " m_k=" << mk << " e_k=" << ek_out << " rho_t=" << rt
+                                  << " T_host=" << Th << " rho_host=" << rho_h << " alpha_k=" << ak_new << "\n";
+            }
+        }
+        ps_corr_audit_trace(i, j, k, kc, root_out ? (to_host ? "proj_host root" : "proj_sat root")
+                                                  : (to_host ? "proj_host ROOTLESS" : "proj_sat ROOTLESS"),
+                            mk / ((kc == 1) ? a1 : a2), ek_out, rt, Th);
+    }
 #endif
 }
 

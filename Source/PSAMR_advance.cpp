@@ -711,6 +711,9 @@ PSAMR::PSAMR_advance (Real time,
         PS_CELL_PROBE(S, "B  post clean_state    ");
         diag_a1(S, "reaction pre-relax");   // entering: reflects hydro/advection/C-F
         ps_harvest_cells(S, ng, dt_r);       // PSAMR.ps_harvest_cells: the operator's cell inputs (read-only, host builds)
+#if !defined(AMREX_USE_GPU)
+        ps_counters().corr_audit_level = level;   // follow-up 31: the projection audit's level (PSAMR.ps_corridor_audit)
+#endif
         if (ps_do_relax_cached != 0) {
             if (ps_imex_cached == 3 && imex_D.ok()) {
                 //  IMEX (follow-up 4, step B): the final combination of the
@@ -731,6 +734,10 @@ PSAMR::PSAMR_advance (Real time,
             }
             clean_state(S, ng, false); // intermediate: skip the UTEMP diagnostic sweep
         }
+#if !defined(AMREX_USE_GPU)
+        ps_corridor_audit_report(level, parent->levelSteps(level));   // follow-up 31: inert at PSAMR.ps_corridor_audit=0
+        ps_counters().corr_audit_level = -1;   // the post-regrid sweep reports into the next line
+#endif
         diag_mass(S, "C post relaxation (P/T/MT)");
         PS_CELL_PROBE(S, "C  post relaxation     ");
         diag_a1(S, "reaction post-relax");  // jump here => MT/relaxation is the driver

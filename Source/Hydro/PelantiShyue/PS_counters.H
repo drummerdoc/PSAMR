@@ -316,6 +316,13 @@ struct PsCounters {
     long        corridor_probed = 0;
     long        corridor_cached = 0;   // kept verdicts taken from the cache without the inversion (PLAN_hygiene item 3)
     long        corridor_kept = 0, corridor_kept_sc = 0;   // own-branch probes that kept their phase; of those, liquids above T_c (follow-up 17)
+    //  The projection's exit audit (PSAMR.ps_corridor_audit, follow-up 31),
+    //  indexed by PsCorrExit (PS_corridor.H); reduced, reported and reset by
+    //  ps_corridor_audit_report after each reaction sweep.  The level the
+    //  sweep runs on is set around it (-1: the post-regrid sweep).
+    long        corr_audit[12] = {0};
+    int         corr_audit_level = -1;
+    long        corr_audit_printed = 0;   // per rank, never reset: the first 20 rootless outputs
     PsPresDiag  pres;
     PsFoldAudit fold;
 
