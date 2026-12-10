@@ -3668,6 +3668,65 @@ substep 5694.  Falsifier: ``made rootless'' there, or no line.  (d) The
 J5 replay at the defaults, unplanted, to step 1426: no refusal of either
 kind.
 
+\paragraph{Step 2, read (10 December 2026; \code{b0f2ec14}; the Mac,
+\code{fu31\_fr}).}  (a) \textbf{Holds}: \code{fr0x} is bitwise identical
+to ref, 21 of 21, and prints nothing.  (b) \textbf{Holds, more strongly}:
+the three 2-D pipe-break runs (\code{d2o2}, \code{d3o2}, \code{d3o4}, 400
+steps each) print nothing at all; the floor never meets a rootless
+phase there, nor writes one.  (c) \textbf{Refuted in its premise}: the
+planted replay ran to step 1426 with exit 0 and no line at
+$(96,140,94)$.  The plant (\code{ps\_cell\_inject}) goes in after the
+ghost fill, and the ghost fold, default 1 since 9 December, has by then
+set the ghost's $\alpha_1$ to 0; the plant restores $m_1$ and $E_1$
+only, so the liquid it plants has no volume and the event's trigger is
+gone.  The prediction was written for the settings of D3.  (d)
+\textbf{Refuted}: the unplanted replay at the defaults counts
+$16\,909$ floored phases with no root on the slot's branch in four
+steps ($16\,939$ planted), every one ``input already rootless'' and every
+one on the liquid slot, at densities of $37$ to $44$\,kg/m$^3$ and
+energies of $-260\,000$ to $-340\,000$\,J/kg, raised to the in-dome
+$e_{tf}$ ($-113\,000$ to $-130\,000$).  None is made rootless by the
+floor.  One vapour phase at $13.70$\,kg/m$^3$ is floored to a root at
+$213.6$\,K, below the target (finding 3 of step 1, the $13.6$--$19.6$
+band).  The run does not abort.
+
+\paragraph{Why no abort: the floor's gate is not the solver's.}  Every
+site that queries a branch classifies the phase with
+\code{ps\_regime\_reach} (\src{PS\_promote.H}): a phase the classifier
+calls Independent is demoted to Corridor, host-slaved and never queried
+on its branch, when its $(\rho_k, e_k)$ has no root there.  The floor
+classifies with the plain \code{ps\_regime}.  So it raises the energy of
+phases the solver has demoted, which its own comment rules out (``a
+non-Independent phase is host-slaved and never branch-queried, so
+flooring its $e_k$ only manufactures $U_{E_k}$ drift'').  The step-2
+count of ``input already rootless'' is, by construction, the number of
+such floorings: the test is the same query on the same state.  J5's
+vapour at $(96,140,94)$ was one of them.  After the floor, \code{UEDEN}
+is reset to $U_{E1} + U_{E2}$, so each such flooring adds
+$m_k (e_{tf} - e_k)$ to the mixture's energy as well.  This is now the
+defect, and it is in production on the 3-D jet at order 4: about four
+thousand floorings a step in J5's replay, none on the 2-D decks.
+
+\emph{The next measurement (predictions before the run).}  The print
+gains the caller (the reaction on level $\ell$, or a regrid or
+average-down in \src{PSAMR.cpp}), ghost or valid, $\alpha_k$, $m_k$, and
+the energy added against the cell's total; the per-rank line gains the
+energy added summed and the largest share of one cell's total.  Two
+runs: the replay at the defaults again (\code{jd2}), and the planted
+replay with \code{ps\_ghost\_fold=0}, which restores D3's settings
+(\code{jp2}).  Predictions: (e) in \code{jd2} the liquids are traces
+whose added energy is below $10^{-3}$ of their cell's total; falsifier,
+a share of $10^{-3}$ or more anywhere, which makes the floor a material
+energy source in J5.  No prediction for the caller or level; the run
+records them.  (f) In \code{jp2}, one ``input already rootless'' on the
+vapour slot at $(96,140,94)$ in the reaction on level 2, $e_k \approx
+-5.7\times10^{12} \to -128\,733.28$, then the host's \code{ctoprim}
+abort in substep 5694; falsifier, no such line or no abort.  The
+remedy this points to replaces step 4's candidates: gate the floor with
+\code{ps\_regime\_reach}, as every other branch-querying site is, so a
+demoted phase is skipped and counted as \code{floor\_skip}.  It is not
+built until (e) and (f) are read.
+
 \paragraph{Open for Marc (as of D5; the default since decided, above).}  The default of \code{ps\_wp\_edge\_domain};
 whether to add the resync tripwire; the ghost remedy (the fold on ghosts
 or the limiter clamp, or neither); the floor's refused vapour state.
