@@ -337,6 +337,37 @@ ps_apply_floor(amrex::MultiFab& S_new, int nghost = 0)
                     if (std::isfinite(e_pf) && e_pf > e_floor) e_floor = e_pf;
                 }
                 if (e_floor > ek) {
+#if !defined(AMREX_USE_GPU)
+                    //  Follow-up 31, step 2: is the floored energy a state
+                    //  on this slot's branch, and was the input?  Host
+                    //  only, read only; no value changes.
+                    {
+                        const hem::Phase3 ph3 = (ph == 1) ? hem::Phase3::Liquid : hem::Phase3::Vapor;
+                        Real Pq, Tq, Sq;
+                        const bool ok_new = EOS::REY2PTS_phase_try(rhok, e_floor, Y, ph3, Pq, Tq, Sq);
+                        const Real T_new = Tq;
+                        const bool ok_old = std::isfinite(ek) && EOS::REY2PTS_phase_try(rhok, ek, Y, ph3, Pq, Tq, Sq);
+                        PsCounters& pcf = ps_counters();
+                        const char* kind = nullptr;
+                        if (!ok_new) {
+                            if (ok_old) { ++pcf.floor_noroot_made[ph-1]; kind = "made rootless"; }
+                            else        { ++pcf.floor_noroot_in[ph-1];   kind = "input already rootless"; }
+                        } else if (tfloor > Real(0.0) && T_new < tfloor * (Real(1.0) - Real(1.0e-9))) {
+                            ++pcf.floor_below_tgt[ph-1]; kind = "root below the temperature floor";
+                        }
+                        static int n_printed = 0;
+                        if (kind != nullptr && n_printed < 20) {
+                            ++n_printed;
+                            amrex::AllPrint() << std::setprecision(10)
+                                << "[PS-FLOORROOT] cell (" << i << "," << j << "," << k << ") slot " << ph
+                                << " (" << ((ph == 1) ? "liquid" : "vapour") << " branch): " << kind
+                                << "; rho_k " << rhok << " e_k " << ek << " -> " << e_floor
+                                << (ok_new ? " T " : "") ;
+                            if (ok_new) amrex::AllPrint() << T_new;
+                            amrex::AllPrint() << "\n";
+                        }
+                    }
+#endif
                     U(i,j,k, ue) = mk * (e_floor + kesp);
                     floored = true;
                 }
@@ -347,6 +378,23 @@ ps_apply_floor(amrex::MultiFab& S_new, int nghost = 0)
             }
         });
     }
+#if !defined(AMREX_USE_GPU)
+    {   //  Follow-up 31, step 2: this call's counts, per rank, when non-zero.
+        PsCounters& pcf = ps_counters();
+        const long n = pcf.floor_noroot_in[0] + pcf.floor_noroot_in[1] + pcf.floor_noroot_made[0]
+                     + pcf.floor_noroot_made[1] + pcf.floor_below_tgt[0] + pcf.floor_below_tgt[1];
+        if (n > 0) {
+            amrex::AllPrint() << "[PS-FLOORROOT] rank " << amrex::ParallelDescriptor::MyProc()
+                << ": floored phases with no root on the slot's branch, input already rootless (liq,vap) = "
+                << pcf.floor_noroot_in[0] << "," << pcf.floor_noroot_in[1]
+                << "  made rootless by the floor (liq,vap) = "
+                << pcf.floor_noroot_made[0] << "," << pcf.floor_noroot_made[1]
+                << "  root below the temperature floor (liq,vap) = "
+                << pcf.floor_below_tgt[0] << "," << pcf.floor_below_tgt[1] << "\n";
+            for (int s = 0; s < 2; ++s) { pcf.floor_noroot_in[s] = 0; pcf.floor_noroot_made[s] = 0; pcf.floor_below_tgt[s] = 0; }
+        }
+    }
+#endif
 }
 
 #endif // USE_PS_HYDRO
