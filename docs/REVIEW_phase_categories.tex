@@ -1,0 +1,432 @@
+% =====================================================================
+%  Review: how PSAMR moves cells and phases between categories, and how
+%  it repairs phase states.
+%
+%  An independent, read-only review by a Fable 5.2 agent (10 December
+%  2026), asked for by Marc before more chasing of the follow-up 31
+%  failure.  Its main claims were checked in the code before this record
+%  (section "Checked here").  File:line references are to the working
+%  tree at commit e720eb6a plus Marc's uncommitted edits; line numbers
+%  go stale.
+%
+%  Build:  pdflatex REVIEW_phase_categories.tex   (twice)
+% =====================================================================
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=22mm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{enumitem}
+\usepackage[colorlinks=true,linkcolor=blue,urlcolor=blue]{hyperref}
+\usepackage{xcolor}
+\usepackage{url}
+\urlstyle{tt}
+\tolerance=2000
+\emergencystretch=2em
+\newcommand{\code}[1]{\texttt{\small #1}}
+\DeclareUrlCommand\src{\def\UrlFont{\color{gray}\small\ttfamily}}
+
+\title{PSAMR: the rules that move phases between categories,\\
+       and the rules that repair them --- a review}
+\author{Fable 5.2 review agent, read only; checked and recorded by Claude Opus 5.5}
+\date{10 December 2026}
+
+\begin{document}
+\maketitle
+
+\noindent Paths are under \src{Source/}; \src{PS/} is
+\src{Source/Hydro/PelantiShyue/}.  ``Verified'' means read in the code;
+``inferred'' means reasoned from the code or from the measurements in
+\src{docs/PLAN\_high\_order.tex}, not run.  Uncommitted code that the
+findings touch: the non-aborting host query (\code{ps\_host\_eos\_safe},
+0), the safe time-step estimator (\code{ps\_dt\_safe\_eos}, 0), and the
+saturation barrier and spinodal boost of the relaxation kernels (both 0).
+
+\tableofcontents
+
+% =====================================================================
+\section{The approach in plain words}
+
+\subsection{The categories}
+
+Each phase of each cell is classified from its own volume fraction and
+partial mass by \code{ps\_regime} (\src{PS/PS\_presence.H:97}):
+\begin{itemize}[nosep]
+\item \textbf{Absent}: volume fraction $\le 10^{-8}$ or mass $\le 0$.
+\item \textbf{Corridor} (carried, no thermodynamics of its own): volume
+      fraction below $2\times10^{-2}$, or at or above it with density at
+      or below $0.5$\,kg/m$^3$.
+\item \textbf{Independent}: volume fraction $\ge 2\times10^{-2}$ and
+      density above $0.5$\,kg/m$^3$.
+\end{itemize}
+On top of this sit rules each used at only some sites: the checked
+promotion \code{ps\_regime\_reach} (an Independent phase with no root
+on its branch counts as Corridor; \src{PS/PS\_promote.H:49}); the host,
+the phase with the larger volume fraction (\src{PS/PS\_state.H:170}),
+always queried, with the aborting query in committed code; the
+relaxable band, a Corridor phase at volume fraction $\ge 10^{-2}$ with
+density above $0.5$ (\src{PS/PS\_relax.H:122}); and the birth level
+$4\times10^{-2}$ toward which the flash seeds (\src{PS/PS\_sources.H:109}).
+
+\subsection{One level step, in order}
+
+\begin{enumerate}
+\item \textbf{Start.}  \code{clean\_state} on the old data: minimum
+      density, volume fraction clamped to $[0,1]$, negative or
+      non-finite phase masses set to zero, non-finite phase energies set
+      to zero, internal energy reset (\src{PSAMR.cpp:1934--2030}).
+\item \textbf{First half reaction} (Strang, the order-4 default): the
+      reaction sequence of item 6 over half a step.
+\item \textbf{Ghost fill} with \code{clean\_state}; on fine levels each
+      stage's ghosts are then repaired by \code{clean\_state} and the
+      fold on ghosts (\code{ps\_ghost\_fold}, 1).
+\item \textbf{Each hydro stage} (three).  An edge state is refused, and
+      the cell falls back to its averages, when a present phase has
+      volume fraction $\le 10^{-8}$, non-positive density or non-finite
+      energy, and (\code{ps\_wp\_edge\_domain}, 1) when density or energy
+      is outside the EOS window (\src{PS/PS\_recon.H:490--517}).  Each
+      face state calls \code{ps\_cell\_state}: the host is always queried;
+      the minority only when Independent with a root, otherwise it takes
+      the host's pressure and sound speed; a pressure below 1\,Pa is
+      floored for the host or replaced by the host's for the minority.
+\item \textbf{After stages 1 and 2}: fold, mixture-mass resync, then the
+      mechanical projection past the relaxation's entry gate.  No energy
+      resync, no floor, no corridor projection, no \code{clean\_state}.
+\item \textbf{The reaction} (\code{apply\_ps\_reaction}): mixture-mass
+      resync (only where both masses $\ge 0$); phase-energy resync
+      (mass-weighted defect; a fallback to a mass-fraction split when a
+      phase's energy exceeds $10^9$\,J/kg; a tripwire on the mixture
+      energy band); the fold (four tests: volume $\le 10^{-8}$; density
+      $\le 10^{-6}$; Corridor by volume with density $\le 0.5$; energy
+      per mass outside $[-2\times10^6, 2\times10^7]$), each moving the
+      phase's mass and energy to the other phase; the temperature fold
+      (off); the floor (decks only; raises an Independent phase's energy
+      to the energy at the floor temperature or pressure on the
+      branch-free surface, then resets the total); \code{clean\_state};
+      the corridor projection, the relaxation gate and the relaxation
+      (mode 6); \code{clean\_state}; the flash on cells that are not
+      both Independent.
+\item \textbf{The corridor projection} (\src{PS/PS\_corridor.H}): on a
+      (Corridor, Independent) pair outside the band whose Corridor phase
+      has no root, set that phase's volume fraction to its mass over a
+      target density, keeping mass and energy; the target is the
+      saturated density of its branch at the host temperature, or the
+      host's density when the host is above the critical temperature.
+\item \textbf{Coarse-fine}: reflux with a volume-fraction and a
+      phase-energy co-move; average-down followed by energy resync,
+      fold, floor; then \code{clean\_state}.
+\item \textbf{Regrid}: corridor projection, energy resync, fold, floor,
+      in that order.
+\end{enumerate}
+
+% =====================================================================
+\section{Inventory}
+
+``Conserves'' means the cell's mixture mass and total energy.
+{\small
+\begin{longtable}{@{}r>{\raggedright}p{3.0cm}>{\raggedright}p{4.2cm}>{\raggedright}p{2.6cm}>{\raggedright\arraybackslash}p{4.4cm}@{}}
+\toprule
+ & Rule & Tests & Default & Conserves; where \\
+\midrule\endhead
+1 & Regime & volume vs $10^{-8}$, $2\times10^{-2}$; density vs 0.5 & on & n/a; \src{PS\_presence.H:97} \\
+2 & Quotient exists & not Absent; finite positive density & on & n/a; \src{PS\_presence.H:130} \\
+3 & Checked promotion & root on own branch, density in the EOS window & on, minority only & n/a; \src{PS\_promote.H:49} \\
+4 & Host & larger volume fraction & on & n/a; \src{PS\_state.H:170} \\
+5 & Pressure guard & phase pressure $\ge 1$\,Pa & on & face pressure only; \src{PS\_guards.H:57} \\
+6 & Relax gate with band & both Independent, or both at $\ge 10^{-2}$ and density $>0.5$ & on & n/a; \src{PS\_relax.H:112} \\
+7 & Relax entry & volume in $[10^{-6}, 1-10^{-6}]$, masses $>0$ & on & n/a; \src{PS\_relax.H:164} \\
+8 & Kernel single-phase skip & volume vs $5\times10^{-3}$ & on & n/a; \src{hem\_relax\_x3.H:86} \\
+9 & Kernel density barrier & densities in the EOS window during the volume walk & admitted cells & yes; \src{hem\_relax\_x3.H:97}, \src{hem\_relax\_x3f.H:411} \\
+10 & Coexistence gate & both temperatures between triple and critical & on & yes; \src{hem\_relax\_x3f.H:561} \\
+11 & Vanish fold & volume $\le 10^{-8}$ & on & yes; \src{hem\_eos\_api.H:342} \\
+12 & Vacuum fold & density $\le 10^{-6}$, one phase & on & yes; \src{PS\_folds.H:152} \\
+13 & Corridor-density fold & volume $<2\times10^{-2}$, density $\le 0.5$ & on & yes; \src{PS\_folds.H:171} \\
+14 & Energy fold & total energy per mass outside the band & on & yes; \src{PS\_folds.H:192} \\
+15 & Temperature fold & branch temperature below a dial & off & yes; \src{hem\_eos\_api.H:512} \\
+16 & Ghost fold & rules 11--14 on fine ghosts & 1 & ghosts only; \src{PS\_folds.H:254} \\
+17 & Mixture-mass resync & both masses $\ge 0$ & on & trusts the phases; \src{PS\_floors.H:72} \\
+18 & Energy resync & defect; $10^9$ cap; tripwire & on & total yes, split rewritten; \src{PS\_floors.H:119} \\
+19 & Floor & Independent by \code{ps\_regime}; both masses $>0$ & decks on & \textbf{no: adds energy}; \src{PS\_floors.H:224} \\
+20 & \code{clean\_state} & bounds, signs, finiteness & on & \textbf{no: creates mass} (counted); \src{PSAMR.cpp:1934} \\
+21 & Minimum density & density $<$ \code{small\_dens} & on & \textbf{no}: copies a neighbour; \src{PSAMR.cpp:1390} \\
+22 & Corridor projection & (Corridor, Independent), not band, no root & on & mass and energy yes, both densities change; \src{PS\_corridor.H} \\
+23 & Flash admission & not both Independent & on & yes; \src{PS\_sources.H:117} \\
+24 & Flash dominance & volume $>0.9$ or $<0.1$ & on & yes; \src{hem\_flash.H:218} \\
+25 & Split transfer gate & both Independent; kernel $5\times10^{-3}$ & modes 0, 2 & yes; \src{PS\_sources.H:317} \\
+26 & Triple-point action & host below the triple point & off & \textbf{no}; \src{PS\_sources.H:495} \\
+27 & Stage projection & relax gate & on at order 4 & yes; \src{PS\_relax.H:1000} \\
+28 & Point projection ``is state'' & every present phase, Corridor included, has a root & off & yes; \src{PS\_relax.H:1044} \\
+29 & Edge admissibility & volume $>10^{-8}$, density $>0$, finite & on & yes; \src{PS\_recon.H:490} \\
+30 & Edge domain & density window, energy band & 1 & yes; \src{PS\_recon.H:509} \\
+31 & Reflux co-moves & mass moved by reflux & 1; 1 & total left to the later resync; \src{PSAMR.cpp:1191--1286} \\
+32 & Temperature diagnostic & regime with root test & on & n/a; \src{PSAMR.cpp:1790} \\
+33 & Non-aborting host (uncommitted) & host root & 0 & n/a; \src{PS\_state.H:176} \\
+\bottomrule
+\end{longtable}}
+\noindent About 110 \code{PSAMR.ps\_*} dials are read; about 35 of them
+decide categories, gates or repairs.
+
+% =====================================================================
+\section{Findings, ranked}
+
+\subsection{Inconsistencies that make or keep bad states}
+
+\begin{description}[style=nextline]
+\item[1. One cell, two classifications] (verified).  The face-state
+  constructor demotes a rootless minority; the floor, the relaxation
+  gate, the flash gate and the corridor projection use plain
+  \code{ps\_regime} with no root test.  A rootless phase at volume
+  fraction $\ge 2\times10^{-2}$ is Corridor to the hydro and
+  Independent to every operator of the reaction.  The record found this
+  for the floor; it holds equally for the others.
+\item[2. Three definitions of the host] (verified).  Larger volume
+  fraction (face states, floor, triple-point action, time step); ``the
+  Independent one of the pair'' (corridor projection, temperature
+  diagnostic); volume fraction above one half (temperature fold).  They
+  disagree whenever the larger-volume phase is not Independent, which
+  happens for any phase lighter than 0.5\,kg/m$^3$, since the density
+  test of \code{ps\_regime} applies to hosts too.  A low-pressure gas
+  below 0.5\,kg/m$^3$ is physical.  Inferred consequences: such a host
+  is skipped by the floor, so the pressure floor cannot act in the
+  near-vacuum it was written for (J5's refused host had density
+  0.3228); the cell is never relaxed; in the projection the 99\,\%-volume
+  gas is the ``Corridor phase''.
+\item[3. The corridor projection does not keep its contract] (verified).
+  Its comment says the host state is untouched; writing the volume
+  fraction changes the host's density by the complementary amount (in
+  the traced cell from 42.2 to 63.8\,kg/m$^3$).  The only bound on the
+  new volume fraction is $(0,1)$, so the projection itself promotes the
+  phase to Independent and can make it the host.  It keeps the energy,
+  so the written state has a root only by accident (measured: none of
+  the host-density writes, 0.8\,\% of the saturated ones).  A rootless
+  phase is never ``kept'', so the cache never helps: each such cell is
+  probed and rewritten every sweep.
+\item[4. The floor writes an energy that is not a state of the phase]
+  (verified).  It stores the branch-free surface's energy in a phase
+  slot; the EOS contract says of that energy ``never write it into a
+  phase slot''.  It then resets the total: an energy source.
+\item[5. The floor never acts on a single-phase cell] (verified).  It
+  returns when either mass is $\le 0$, and every fold leaves exactly
+  that.  Whether a cold near-vacuum cell is floored depends on whether
+  its trace has been folded yet, which contradicts the stated reason for
+  folding before flooring.
+\item[6. No checked path for the host between stages] (verified).  After
+  stages 1 and 2 only the fold, the mass resync and the mechanical
+  projection run.  A host made rootless by a stage reaches the next
+  stage's aborting query: J5's step 1436.  The uncommitted non-aborting
+  query replaces the abort by 1\,Pa and 1\,m/s, a silent floor of the
+  kind the design's ``refuse, do not manufacture'' rule forbids.
+\item[7. Four repair sequences, four orders] (verified).  Reaction: mass
+  resync, energy resync, fold, floor, clean, projection, relaxation.
+  Regrid: projection, energy resync, fold, floor (the projection probes
+  energies the resync then changes).  Average-down: energy resync, fold,
+  floor.  Stage: fold, mass resync, projection.
+\item[8. Out-of-domain Corridor density, asymmetric] (verified).  Too
+  light ($\le 0.5$): folded.  Too dense (past the EOS ceiling): nothing
+  until the projection gives it the host's density.  The relaxation's
+  density barrier protects admitted cells only, so a Corridor liquid
+  below the band holding a quarter of the cell's mass can be compressed
+  past the ceiling: J5's seed.
+\end{description}
+
+\subsection{Duplication}
+
+\begin{itemize}
+\item At least ten different tests for ``this phase has a state''
+  (quotient, regime, promotion, the kernel API's root and positivity,
+  the 1\,Pa guard, the edge window, the relaxation entry, the point
+  projection's, the boundary fill's mass $>10^{-12}$, the floor's).
+\item The host/minority dispatch written four times (face states, time
+  step twice, temperature diagnostic).
+\item Repeated EOS solves on one state: per face state, host pressure
+  and host sound speed by separate entries, minority probe, minority
+  pressure, minority sound speed.  The relaxation gate is evaluated
+  twice per (Corridor, Independent) cell per sweep, with its band-liquid
+  root probe, which feeds only counters but is not inside the host-only
+  guard (its comment says host builds only pay it).
+\item Four triple-point rules, three pressure floors ($1$\,Pa,
+  $10^3$\,Pa inside the EOS, $10^5$\,Pa in the decks), three energy
+  bounds (the band, the $10^9$ cap, the branch's reachable range), the
+  fold testing total energy where the tripwire and the edge test use
+  internal energy.
+\end{itemize}
+
+\subsection{Thresholds and dials that look superseded}
+
+\begin{itemize}
+\item The $10^{-6}$ volume-fraction entry tests of the relaxation cannot
+  bind after a gate that requires $\ge 10^{-2}$ (verified); the
+  $5\times10^{-3}$ single-phase skip likewise, live only for a flash
+  newborn below $5\times10^{-3}$ (inferred); the $5\times10^{-3}$ transfer
+  threshold is called inert by its own comment.
+\item The flash dominance ramp at 0.10 is inert behind the ``not both
+  Independent'' admission except for density-degenerate phases between
+  0.02 and 0.10 (inferred).
+\item The host-density branch of the projection: every measured write is
+  rootless, so the post-check turns it into ``probe, then do nothing'';
+  returning when the host is above the critical temperature gives the
+  same result on the measured data with no probe and no dial (inferred).
+\item Documents out of step with the code: the band is called host-only
+  in \src{MODEL\_AND\_ALGORITHM.md} and \src{DESIGN\_DECISIONS.md} but is
+  on every build; the comment at the ghost fold's call says default 0,
+  it is 1; \src{RUNNING.md} lists none of \code{ps\_ghost\_fold},
+  \code{ps\_ghost\_mass\_resync}, \code{ps\_corridor\_postcheck},
+  \code{ps\_corridor\_audit}, \code{ps\_resync\_trip},
+  \code{ps\_wp\_edge\_domain}.
+\item The open decision O-11 of \src{DESIGN\_DECISIONS.md} (``which of the
+  ten small-phase thresholds are distinct physics'') is this question,
+  still open.
+\end{itemize}
+
+\subsection{Questionable physics}
+
+\begin{itemize}
+\item The saturated-density projection slaves a trace's density to the
+  host temperature, which the design rejects as a face closure.
+\item In the band the relaxation equilibrates (and in mode 6 transfers
+  mass to) a phase whose pressure the hydro ignores; band cells also
+  receive the flash in the same step.
+\item The energy resync's fallback gives both phases the same specific
+  total energy: not a state of either phase when one is liquid.
+\item \code{clean\_state} zeroes a negative mass without touching the
+  phase's energy or volume; mass is created (counted).
+\item The reflux energy co-move leaves the total to the resync that
+  follows: conservation depends on call order.
+\end{itemize}
+
+% =====================================================================
+\section{Simplification proposed}
+
+\subsection{Target}
+
+\paragraph{One invariant, checked at one kind of place.}  After every
+repair point (end of each stage, end of the reaction, ghost fill,
+regrid, average-down): the two identities hold; every phase is Absent,
+Carried, or Independent with a root on its branch inside the density
+window; the host is the Independent phase with the larger volume
+fraction and has a root.  A Carried phase needs no root: nothing queries
+it, as the design already says.
+
+\paragraph{One classifier,} called once per cell per repair point,
+returning both regimes (root test included), the host, and the per-phase
+pressure, temperature and sound speed it has already solved; its result
+feeds the floor, the relaxation gate, the flash gate, the temperature
+diagnostic and the time step.  It replaces the ten predicates and the
+four dispatch copies.
+
+\paragraph{One repair routine with one order,} called from all four
+sites.
+
+\paragraph{One repair of last resort} for a rootless host: rebuild the
+split from the conserved mixture.  If the mixture is a single-phase state
+on the host branch, fold; if it lies in the dome, write the saturated
+pair at the mixture's saturation temperature (the branch-free solve
+already finds temperature and quality); otherwise stop, as the tripwire
+does.  Exact in mass and energy, both phases rooted by construction.  It
+would take over from the floor's rescue, the temperature fold, the
+triple-point action, the host-density projection and the 1\,Pa host
+floor.  Risk: forced conversion and equilibrium in the repaired cells,
+which the design rejected as ``constructed promotion''; defensible only
+because it fires solely on cells with no state, and counted.
+
+\subsection{Order of work, each step testable}
+
+\begin{enumerate}
+\item \textbf{Classifier refactor, no change of behaviour}: reproduce
+  \code{ps\_cell\_state}, route the time step and the temperature
+  diagnostic through it.  Bitwise on the reference set and J5.  Removes
+  the per-direction re-solve in the time step and the duplicate minority
+  solve.
+\item \textbf{One repair routine}, with per-site flags reproducing the
+  four orders bitwise; then one dial putting every site on the
+  reaction's order.  Measure fold and resync counts at regrid and
+  average-down, and the two-level cross-critical case.
+\item \textbf{Gates consistent with roots} (dial at 0): floor, relaxation
+  gate, flash gate and projection use the classifier's regime
+  (\code{ps\_floor\_reach} generalised).  Measure: rootless phases
+  admitted to the relaxation to zero; J5 over at least 20 coarse steps
+  past step 1436, on the Mac and the device.
+\item \textbf{Projection reduced}: first drop the host-density branch
+  (prove identical to post-check 1 on the replay); then an off switch
+  for the whole projection, measured on the three decks it was made for.
+  With checked promotion at every aborting minority site the projection
+  may no longer prevent any abort (inferred); if so it goes, with its
+  cache, audit and post-check dials.  Cost removed in J5: about 280\,000
+  failed inversions, as many host inversions and saturation solves per
+  coarse step.  Risk: the saturated write also keeps trace volumes
+  small; watch the corridor-density fold and promotion refusals.
+\item \textbf{A dense-side bound for Carried phases} (dial): volume
+  fraction at least mass over the EOS ceiling density, the arithmetic
+  twin of the light-side fold, no EOS call.  Measure: density refusals
+  in the audit (1209 in four steps) to zero.
+\item \textbf{The floor rewritten} (dial): the phase's own branch at the
+  floor temperature, never the in-dome energy; the host only, single-phase
+  cells included; the classifier's temperature and pressure, so the
+  pre-test table and the separate solves go; a rootless host goes to the
+  repair of last resort.  Prove: mirror symmetry of the 2-D pipe break
+  at round-off; floored energy per step.
+\item \textbf{Repair of last resort} (dial) in place of the 1\,Pa host
+  floor.  Measure: count per step (tens expected), exact budgets, J5 past
+  step 1436.
+\item \textbf{Retire}, each after one reference pass: the $10^{-6}$
+  relaxation entry tests, the $5\times10^{-3}$ skip and transfer
+  thresholds, the flash dominance ramp, the temperature fold, the
+  triple-point action, one of the two energy bounds.
+\end{enumerate}
+
+\subsection{Cost on the device}
+
+One classification pass feeding relaxation, flash and transfer instead
+of a class pass per operator; no per-cell projection probe that the
+compaction cannot remove; one non-aborting EOS entry returning pressure,
+temperature and sound speed in place of five.
+
+% =====================================================================
+\section{Questions for Marc}
+
+\begin{enumerate}
+\item May a Carried phase stay rootless indefinitely (the design text
+  says yes), or must every present phase have a state (the projection and
+  the point projection say yes)?  The answers lead to different
+  simplifications.
+\item Is a host lighter than 0.5\,kg/m$^3$ a legitimate state in the
+  vent?  If yes, the density test must not apply to the host.
+\item Is the floor meant to act on single-phase cells?  Today it cannot.
+\item Is a forced re-equilibration from the mixture acceptable as the
+  one repair for a cell whose host has no state, given the earlier
+  rejection of constructed promotion?
+\item The mass-heavy Carried liquid (46\,\% of a cell's mass at volume
+  fraction $9\times10^{-3}$): should the carried/independent boundary be
+  in mass fraction, or should the mechanical relaxation admit such
+  phases?  This is the upstream cause of the over-compression.
+\item Is the relaxable band wanted on the device?  The documents say it
+  never was there; the code applies it on every build.
+\item On which decks must removing the projection be proven?  No
+  reference deck turns a floor on, and only some meet a supercritical
+  host.
+\end{enumerate}
+
+% =====================================================================
+\section{Checked here}
+
+Read in the code before this record (Claude Opus 5.5, 10 December 2026):
+\begin{itemize}[nosep]
+\item \code{ps\_regime}'s density test applies to every phase, host
+      included (\src{PS\_presence.H:106}): finding 2's premise holds.
+\item The floor returns when either mass is $\le 0$
+      (\src{PS\_floors.H:279}) and gates on plain \code{ps\_regime}
+      (\src{PS\_floors.H:308}): findings 1 and 5 hold.
+\item The EOS contract's ``never write it into a phase slot''
+      (\src{pr\_contract.H:496}): finding 4 holds.
+\item The corridor projection's only bound on the new volume fraction is
+      $(0,1)$ (\src{PS\_corridor.H:226}): finding 3 holds.
+\item The band's root probe sits outside the host-only guard and feeds
+      only counters (\src{PS\_relax.H:131--141}): holds.
+\item The ghost-fold call's comment says default 0 (\src{PSAMR.cpp:2195});
+      the dial reads 1 (\src{PS\_folds.H:233}): holds.  \src{RUNNING.md}
+      mentions none of the four dials checked by grep: holds.
+\end{itemize}
+The rest is recorded as the review gave it.
+
+\end{document}

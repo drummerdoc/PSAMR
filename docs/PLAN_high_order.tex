@@ -4212,6 +4212,20 @@ over-compressed density outside the solver's domain and stays Corridor,
 so ctoprim demotes it and the projection meets it again each sweep.
 GPU: the probe runs on the device; the device line follows the Mac read.
 
+\paragraph{The category rules reviewed (10 December 2026).}  Before more
+chasing, Marc asked for an independent review (a Fable 5.2 agent, read
+only) of every rule that moves a cell or a phase between categories or
+repairs a phase state.  Recorded, with its main claims checked here, in
+\src{docs/REVIEW\_phase\_categories.tex}.  Its headline: the hydro and
+the reaction's operators classify the same phase differently (only the
+face states test for a root); three definitions of the host; four repair
+sequences in four orders; the projection and the floor both write states
+that are not states of the phase.  It proposes one classifier, one
+invariant (every Independent phase has a root, the host is Independent),
+one repair routine, and one conservative repair of last resort for a
+rootless host, in eight steps each testable behind a dial.  The
+post-check run above is unaffected; what follows it is Marc's decision.
+
 \paragraph{Open for Marc (as of D5; the default since decided, above).}  The default of \code{ps\_wp\_edge\_domain};
 whether to add the resync tripwire; the ghost remedy (the fold on ghosts
 or the limiter clamp, or neither); the floor's refused vapour state.
