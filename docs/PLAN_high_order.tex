@@ -3887,6 +3887,39 @@ no root to a root and no rootless minority floored.  Falsifier: an abort.
 GPU: no new query; one comparison of $\alpha$ per evaluated phase.  Then
 the peart restart at the new rule.
 
+\paragraph{The minority rule, read (10 December 2026; \code{dd7ec09f};
+the Mac, \code{fu31\_fr4}).}  The reference set is bitwise
+(\code{fr4x}).  (2) \textbf{Holds}: the three 2-D runs are bitwise
+between the rules.  (1) \textbf{Holds}: the J5 replay to step 1426 is
+bitwise \code{fu31\_fr3}'s first-rule run (48 of 48).  (3)
+\textbf{Holds}: the first rule on the Mac aborts in level-0 step 1436 in
+\code{ctoprim} at level-2 cell $(139,138,122)$, liquid branch, $\rho_1 =
+0.3227797953$, $e_1 = -1\,334\,081.12$\,J/kg (reachable bound $69.46$ at
+1\,K), the device's cell and numbers: host and device agree to this
+step.  (4) \textbf{Refuted}: the minority rule aborts at the same cell
+with the same numbers.  Both runs count no rootless host floored and
+identical classes otherwise (412 liquid and 75 vapour phases floored to a
+root below the target temperature), so the two rules act alike on
+1422--1435 and the floor never saw the failing state as a rootless host.
+The state is made by a hydro stage (stage 1's result, refused by stage
+2's \code{ctoprim}), not by the floor; what dial 1 changes is the path
+by which the run gets there, through the rootless minority liquids it no
+longer raises.  The run at dial 0 (\code{demo3\_3d\_L4\_m6\_o4\_j})
+passed step 1436 on peart.  So the step-1436 refusal is either a state
+the minority liquids' rootless energies lead to downstream (dial 1
+causes it), or a fragile state the changed path happens to meet (dial 1
+exposes it).  The floor rescue of hosts was not the mechanism; the
+reading above that it was is withdrawn.
+
+\emph{Where this leaves the default.}  At dial 1 J5 cannot pass step
+1436 on either machine; at dial 0 it runs on, with the energy source
+measured above.  Recommendation (Claude): default back to 0 now, and
+resume the dial-0 J5 run from its last checkpoint with the new binary
+(dial 0 is bitwise the old code on every deck tested, J5 included); then
+trace the cell $(139,138,122)$ on the Mac from step 1422 at both dial
+values (\code{ps\_trace\_cell}) to tell ``causes'' from ``exposes''.
+Decision Marc's.
+
 \paragraph{Open for Marc (as of D5; the default since decided, above).}  The default of \code{ps\_wp\_edge\_domain};
 whether to add the resync tripwire; the ghost remedy (the fold on ghosts
 or the limiter clamp, or neither); the floor's refused vapour state.
