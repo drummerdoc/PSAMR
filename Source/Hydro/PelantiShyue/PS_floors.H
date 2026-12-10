@@ -250,7 +250,8 @@ ps_apply_floor(amrex::MultiFab& S_new, int nghost = 0)
     // cell's energy in the 3-D order-4 jet).  The test is the same
     // non-aborting query, made directly so the promotion counters are not
     // touched.
-    static const int l_reach = ps_dial_int("ps_floor_reach", 1);   // default 1, Marc 10 Dec 2026
+    static const int l_reach_dial = ps_dial_int("ps_floor_reach", 1);   // default 1, Marc 10 Dec 2026
+    const int l_reach = l_reach_dial;   // a plain local: a device lambda cannot capture a function-local static
 
     for (amrex::MFIter mfi(S_new); mfi.isValid(); ++mfi) {
         const amrex::Box bx = mfi.growntilebox(nghost);
