@@ -202,6 +202,15 @@ ps_resync_phase_energy(amrex::MultiFab& S_new, int nghost = 0)
     }
 }
 
+//  Follow-up 31, step 2: the caller of ps_apply_floor, for the count's
+//  print (host only).  The reaction sets it per level; the regrid and
+//  average-down calls in PSAMR.cpp leave the default.
+inline std::string& ps_floor_where()
+{
+    static std::string w = "regrid or average-down (PSAMR.cpp)";
+    return w;
+}
+
 // -----------------------------------------------------------------
 //  ps_apply_floor — opt-in positivity floor (ps_pres_floor, ps_temp_floor).
 //  For each Independent phase, raise e_k at fixed rho_k so that P_k and
@@ -235,6 +244,10 @@ ps_apply_floor(amrex::MultiFab& S_new, int nghost = 0)
     for (amrex::MFIter mfi(S_new); mfi.isValid(); ++mfi) {
         const amrex::Box bx = mfi.growntilebox(nghost);
         amrex::Array4<amrex::Real> const& U = S_new.array(mfi);
+#if !defined(AMREX_USE_GPU)
+        const amrex::Box vbx = mfi.validbox();   // follow-up 31, step 2: ghost or valid, for the print
+        const std::string where = ps_floor_where();
+#endif
         amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept
         {
 #if !defined(AMREX_USE_GPU)
@@ -355,13 +368,24 @@ ps_apply_floor(amrex::MultiFab& S_new, int nghost = 0)
                         } else if (tfloor > Real(0.0) && T_new < tfloor * (Real(1.0) - Real(1.0e-9))) {
                             ++pcf.floor_below_tgt[ph-1]; kind = "root below the temperature floor";
                         }
+                        if (kind != nullptr) {
+                            //  The energy the floor adds, per volume, against
+                            //  the cell's total energy per volume before it.
+                            const Real dE = mk * (e_floor - ek);
+                            pcf.floor_dE_sum += dE;
+                            const Real rel = dE / std::max(std::abs(U(i,j,k, UEDEN)), Real(1.0e-300));
+                            if (rel > pcf.floor_dE_rel_max) pcf.floor_dE_rel_max = rel;
+                        }
                         static int n_printed = 0;
                         if (kind != nullptr && n_printed < 20) {
                             ++n_printed;
                             amrex::AllPrint() << std::setprecision(10)
-                                << "[PS-FLOORROOT] cell (" << i << "," << j << "," << k << ") slot " << ph
+                                << "[PS-FLOORROOT] " << where << (vbx.contains(amrex::IntVect(AMREX_D_DECL(i,j,k))) ? " valid" : " ghost")
+                                << " cell (" << i << "," << j << "," << k << ") slot " << ph
                                 << " (" << ((ph == 1) ? "liquid" : "vapour") << " branch): " << kind
-                                << "; rho_k " << rhok << " e_k " << ek << " -> " << e_floor
+                                << "; alpha_k " << alk << " m_k " << mk
+                                << " rho_k " << rhok << " e_k " << ek << " -> " << e_floor
+                                << "; energy added " << mk * (e_floor - ek) << " J/m3, the cell's total " << U(i,j,k, UEDEN)
                                 << (ok_new ? " T " : "") ;
                             if (ok_new) amrex::AllPrint() << T_new;
                             amrex::AllPrint() << "\n";
@@ -390,8 +414,11 @@ ps_apply_floor(amrex::MultiFab& S_new, int nghost = 0)
                 << "  made rootless by the floor (liq,vap) = "
                 << pcf.floor_noroot_made[0] << "," << pcf.floor_noroot_made[1]
                 << "  root below the temperature floor (liq,vap) = "
-                << pcf.floor_below_tgt[0] << "," << pcf.floor_below_tgt[1] << "\n";
+                << pcf.floor_below_tgt[0] << "," << pcf.floor_below_tgt[1]
+                << "  energy added " << pcf.floor_dE_sum << " J/m3 summed over cells, largest share of a cell's total "
+                << pcf.floor_dE_rel_max << "  (" << ps_floor_where() << ")\n";
             for (int s = 0; s < 2; ++s) { pcf.floor_noroot_in[s] = 0; pcf.floor_noroot_made[s] = 0; pcf.floor_below_tgt[s] = 0; }
+            pcf.floor_dE_sum = 0.0; pcf.floor_dE_rel_max = 0.0;
         }
     }
 #endif

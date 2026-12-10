@@ -291,6 +291,8 @@ struct PsCounters {
     long   floor_noroot_in[2]   = {0, 0};
     long   floor_noroot_made[2] = {0, 0};
     long   floor_below_tgt[2]   = {0, 0};
+    double floor_dE_sum         = 0.0;   // energy the counted floorings add, J/m3 summed over cells
+    double floor_dE_rel_max     = 0.0;   // largest added energy as a share of the cell's UEDEN
     long   promote_refuse_sc = 0;   // Independent liquids whose root lies above T_c, counted and kept Independent (follow-up 19; the demotion was refuted)
     long   promote_subtrip_liq = 0, promote_subtrip_vap = 0;   // phases whose root lies below the triple point, counted (follow-up 22; the liquid demotion of 23 reverted)
 

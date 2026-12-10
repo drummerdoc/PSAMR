@@ -698,7 +698,13 @@ PSAMR::PSAMR_advance (Real time,
         PS_CELL_PROBE(S, "A5 post VANISH fold    "); cell_trace(S, "A5 post vanish fold");   // follow-up 31, D2
         ps_apply_tfloor_fold(S, ng);          // must follow the vanish fold
         PS_CELL_PROBE(S, "A6 post TFLOOR fold    "); cell_trace(S, "A6 post tfloor fold");   // follow-up 31, D2
+#if !defined(AMREX_USE_GPU)
+        ps_floor_where() = "reaction L" + std::to_string(level);   // follow-up 31, step 2: the count's print
+#endif
         ps_apply_floor(S, ng);
+#if !defined(AMREX_USE_GPU)
+        ps_floor_where() = "regrid or average-down (PSAMR.cpp)";
+#endif
         PS_CELL_PROBE(S, "A7 post FLOOR          "); cell_trace(S, "A7 post floor");   // follow-up 31, D2          // positivity floor
         clean_state(S, ng, false);   // intermediate: skip the UTEMP diagnostic sweep
         diag_mass(S, "B post floor/fold/clean");
