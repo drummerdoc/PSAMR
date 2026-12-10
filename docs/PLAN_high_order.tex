@@ -3941,6 +3941,59 @@ reading is assumed in what follows; whichever trace appears decides
 whether the next step is in the floor (``causes'') or in the order-4
 hydro stage (``exposes'').  GPU: none; a host diagnostic.
 
+\paragraph{The trace, read (10 December 2026; the Mac, \code{fu31\_tr}).}
+Dial 0 runs to step 1437 (2250 trace lines); dial 1 aborts in step 1436
+as before (2004).  The two traces are bitwise equal at every label up to
+level-2 step 5705, differ by $3\times10^{-9}$ at 5706, and part at step
+5710.  Neither prepared reading is right.
+\begin{enumerate}
+\item \emph{The source, the same at both dials.}  In the post-hydro
+      reaction of level-2 step 5709, at the relaxation (between labels B
+      and C), the cell's liquid goes from $\alpha_1 = 0.00899$, $\rho_1 =
+      1618.76$, $e_1 = -346\,944$\,J/kg to $\alpha_1 = 0.34498$, $\rho_1 =
+      42.188006$, $e_1$ unchanged; the vapour from $\rho_2 = 42.188006$
+      to $63.83$, $e_2$ unchanged; mixture density and energy unchanged.
+      The liquid is given the vapour's previous density exactly, at its
+      own specific energy, with no work term.  A standalone query
+      (\code{state\_from\_rho\_e\_phase\_try}) finds the liquid before
+      it a state, but an extreme one ($173.5$\,K, $2.4$\,GPa), and after
+      it no state on either branch (the step-1 refused interval); the
+      vapour is a state before and after.  So the rootless minority
+      liquid is made by the relaxation, from an over-compressed liquid,
+      at both dial values.
+\item \emph{What the dial changes.}  At dial 0 the floor raises it in
+      the next reaction (step 5710, A7: $-346\,944 \to -127\,260$\,J/kg,
+      $e_{tf}$ at $42.2$\,kg/m$^3$, itself still rootless); at dial 1 A7
+      equals A6.  From there the paths part.  At dial 0 the liquid
+      returns to a dense minority within a step ($\alpha_1 = 0.086$,
+      $\rho_1 = 33.5$ after the step-5711 relaxation, then $\approx 1470$
+      by step 5740).  At dial 1 it stays a degenerate liquid at
+      $\alpha_1 \approx 0.3$ to $0.46$ and gas-like density with energies
+      of $-1.3$ to $-8.7\times10^{5}$\,J/kg, and in step 5741's stage 1
+      it crosses $\alpha_1 = 0.5$ at $\rho_1 = 0.3228$, $e_1 =
+      -1.334\times10^{6}$: the host \code{ctoprim} refuses.
+\end{enumerate}
+So the prediction ``causes'' holds in part: at dial 1 the refusal follows
+from the floor leaving a rootless minority liquid alone (A7 = A6 where
+dial 0 raises it), and it becomes the host with that energy.  Its second
+clause is refuted: at dial 0 the liquid is rootless too, from 5709 on;
+the floor's raise leaves it rootless but less extreme, and the dial-0
+path happens to return it to a dense state.  Neither dial removes the
+source.  The source is the relaxation's step at 5709, which gives a
+phase the other phase's density at fixed specific energy (the corridor
+projection or a fallback of the relaxation; which one is not yet
+located), applied to a liquid that the hydro had already over-compressed
+to $2.4$\,GPa.  The floor's gate is a choice between two ways of
+carrying a state the relaxation should not have made.
+
+\emph{Recommendation (Claude).}  Default \code{ps\_floor\_reach} back to
+0 (at 0 J5 passes this event; at 1 it cannot, on either machine) and
+resume the dial-0 J5 run from its last checkpoint; dial 1 kept as the
+right rule once the source is closed.  Next, locate the relaxation branch
+at step 5709 for this cell (the relaxation's fallback and corridor
+counters with the cell tracer, one Mac replay to step 1424), and where
+the $2.4$\,GPa liquid comes from.  Decision Marc's.
+
 \paragraph{Open for Marc (as of D5; the default since decided, above).}  The default of \code{ps\_wp\_edge\_domain};
 whether to add the resync tripwire; the ghost remedy (the fold on ghosts
 or the limiter clamp, or neither); the floor's refused vapour state.
