@@ -249,7 +249,12 @@ ps_apply_floor(amrex::MultiFab& S_new, int nghost = 0)
     // adds that energy to the mixture (follow-up 31: up to 3.3 times a
     // cell's energy in the 3-D order-4 jet).  The test is the same
     // non-aborting query, made directly so the promotion counters are not
-    // touched.
+    // touched.  Only a minority phase is skipped: ps_cell_state (ctoprim)
+    // calls the phase with the larger volume fraction the host and always
+    // queries it, it cannot be demoted, and for it the floor is the
+    // robustness net it was made to be (a rootless host floored to a root
+    // passes; skipped, ctoprim refuses it: J5's restart, step 1436).  The
+    // host rule is ps_cell_state's, alpha1 >= alpha2.
     static const int l_reach_dial = ps_dial_int("ps_floor_reach", 1);   // default 1, Marc 10 Dec 2026
     const int l_reach = l_reach_dial;   // a plain local: a device lambda cannot capture a function-local static
 
@@ -314,7 +319,8 @@ ps_apply_floor(amrex::MultiFab& S_new, int nghost = 0)
 #endif
                     continue;
                 }
-                if (l_reach != 0) {
+                const bool is_host = (ph == 1) ? (alpha1 >= Real(1.0) - alpha1) : !(alpha1 >= Real(1.0) - alpha1);
+                if (l_reach != 0 && !is_host) {
                     const hem::Phase3 brq = (ph == 1) ? hem::Phase3::Liquid : hem::Phase3::Vapor;
                     Real Pr, Tr, Sr;
                     if (!EOS::REY2PTS_phase_try(rhok, ek, Y, brq, Pr, Tr, Sr)) {
@@ -403,7 +409,7 @@ ps_apply_floor(amrex::MultiFab& S_new, int nghost = 0)
                             ++n_printed;
                             amrex::AllPrint() << std::setprecision(10)
                                 << "[PS-FLOORROOT] " << where << (vbx.contains(amrex::IntVect(AMREX_D_DECL(i,j,k))) ? " valid" : " ghost")
-                                << " cell (" << i << "," << j << "," << k << ") slot " << ph
+                                << " cell (" << i << "," << j << "," << k << ") slot " << ph << (is_host ? " host" : " minority")
                                 << " (" << ((ph == 1) ? "liquid" : "vapour") << " branch): " << kind
                                 << "; alpha_k " << alk << " m_k " << mk
                                 << " rho_k " << rhok << " e_k " << ek << " -> " << e_floor
