@@ -3817,7 +3817,9 @@ level 0 agrees to ten digits.  The domain's total energy is
 $1.9977113951\times10^{7}$\,J at dial 0 (and with the old binary) and
 $1.9977030068\times10^{7}$ at dial 1: the old floor injected
 $8.39\times10^{4}$\,J in four coarse steps, $4.2\times10^{-3}$ of the
-energy in the domain.
+energy in the domain.  (Corrected after the review below: the two totals
+differ by $83.9$\,J, not $8.39\times10^{4}$; the share is
+$4.2\times10^{-6}$, not $4.2\times10^{-3}$.)
 
 \emph{Recommendation (Claude).}  Default 1.  Every deck that has no
 rootless phase is bitwise; where it acts it removes a non-conservative
@@ -4000,6 +4002,72 @@ agent) for alternative strategies before the relaxation is located.
 At 0 every deck tested is bitwise the code before the dial, J5 included
 (\code{fu31\_fr3}), so the dial-0 J5 run can resume from its last
 checkpoint with the new binary.
+
+\paragraph{The independent review (10 December 2026; a Fable 5.2 agent,
+read only).}  Its main claims were checked here before this record.
+\begin{enumerate}
+\item \textbf{Step 5709 located} (checked in code and against the trace).
+      It is the corridor projection (\src{PS\_corridor.H}), not a
+      relaxation fallback.  The liquid, $\alpha_1 = 0.00899 <
+      \alpha_{cond}$, is Corridor and below the band, so the relaxation
+      does not act on it.  The projection's own-branch probe
+      (\code{REY2PTS\_phase\_try}) refuses it on density, not energy:
+      $\rho_1 = 1618.76$ is above \code{rho\_max()} $= 0.98\times$ the
+      covolume pole $\approx 1617.42$\,kg/m$^3$ (\src{pr\_base.H}; the
+      domain test of follow-ups 16c and 16e), where at the step's first
+      reaction it was $1617.35$, inside.  The host vapour is above $T_c$
+      ($345.8$\,K at $(42.188, 159\,496)$), so the target is the host's
+      density, $\alpha_1 = m_1/\rho_h$, energy kept: the trace exactly.
+\item \textbf{A recorded statement corrected.}  ``The liquid before it
+      a state (173.5\,K, 2.4\,GPa)'' came from a standalone query without
+      the solver's density-domain test; by the solver's own test it is
+      not a state.  The liquid was over-compressed past the domain
+      ceiling while it was an unrelaxed Corridor phase carrying a quarter
+      of the cell's mass (its density climbed from 1557 to 1619\,kg/m$^3$
+      over steps 5688--5709).
+\item \textbf{The energy figure was wrong by a factor of 1000}
+      (corrected above and in \src{RUNNING.md}): 84\,J in four steps,
+      $4.2\times10^{-6}$ of the domain's energy.  The ``share of a
+      cell's total'' figures are measured against \code{UEDEN}, whose
+      zero is the EOS's energy reference, so shares above 1 say where
+      that zero sits, not that the floor doubled a cell's energy; and
+      the per-level table added J/m$^3$ across levels of different cell
+      volume.  The floor's injection is real but small in J5's total;
+      the default decisions of this day leaned on the wrong figure.
+\item \textbf{Procedure.}  The default went to 1 on four-step replays
+      with no device line, and the failure came ten steps later; a
+      default change should rest on a replay longer than the event's
+      horizon and on the device line.  The reference set cannot test a
+      floor dial, since no reference deck turns a floor on.
+\item \textbf{Inferred, not yet measured.}  The $\sim 4000$ rootless
+      minority liquids a step have the signature of this branch's output
+      (host-vapour density, cold dense-liquid energy, $\alpha$ 0.09 to
+      0.18), so they may be one mechanism with the step-5709 cell; after
+      the projection the phase is Independent by \code{ps\_regime}, so
+      the projection never revisits it and the floor meets it.
+\end{enumerate}
+Its alternatives, ranked by payoff over risk: (1) a post-check in the
+projection, behind a dial at 0: probe $(\rho_t, e_k)$ on the own branch
+before writing, and leave the phase as it is (counted) if there is no
+root; (2) when the probe fails on density alone, target the own branch's
+density at the host's pressure and the phase's energy, decompressing it
+to a state; (3) admit a sub-band phase with a large mass fraction to the
+mechanical relaxation, which closes the over-compression (high risk: it
+touches every two-phase deck); (4) for a rootless minority, a
+conservative re-split of the phase energies at fixed \code{UEDEN},
+written only if both phases then have roots, else a fold into the host;
+(5) for a rootless host, a non-aborting query and a counted rebuild of
+the cell from the mixture state, in place of a pressure floor; (6) the
+floor never writing the in-dome lever-rule energy.  Its single next
+measurement: a host-only Mac replay of steps 1422--1426 with a counter in
+the projection that splits its exits by cause (density refusal or energy
+no-root) and by target (saturated or the host's density), and prints the
+traced cell's exit.  Prediction: the cell exits at $\rho_t = \rho_h$
+after a density refusal, and the per-step count of density-refused
+projections onto a supercritical host matches the $\sim 4000$ floorings.
+Falsifier: another exit, or counts an order of magnitude apart (the
+floored liquids then have another source).  No code is changed by this
+record.
 
 \paragraph{Open for Marc (as of D5; the default since decided, above).}  The default of \code{ps\_wp\_edge\_domain};
 whether to add the resync tripwire; the ghost remedy (the fold on ghosts

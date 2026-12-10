@@ -246,8 +246,8 @@ ps_apply_floor(amrex::MultiFab& S_new, int nghost = 0)
     // Corridor there, host-slaved and never queried on its branch, so the
     // floor skips it too (counted floor_skip).  At 0 the floor raises such
     // a phase to its target energy and, through the UEDEN reset below,
-    // adds that energy to the mixture (follow-up 31: up to 3.3 times a
-    // cell's energy in the 3-D order-4 jet).  The test is the same
+    // adds that energy to the mixture (follow-up 31: about 84 J in four
+    // steps of the 3-D order-4 jet, 4.2e-6 of the domain's energy).  The test is the same
     // non-aborting query, made directly so the promotion counters are not
     // touched.  Only a minority phase is skipped: ps_cell_state (ctoprim)
     // calls the phase with the larger volume fraction the host and always
