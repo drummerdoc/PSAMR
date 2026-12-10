@@ -3920,6 +3920,27 @@ trace the cell $(139,138,122)$ on the Mac from step 1422 at both dial
 values (\code{ps\_trace\_cell}) to tell ``causes'' from ``exposes''.
 Decision Marc's.
 
+\paragraph{The trace (Marc: trace first, 10 December 2026; predictions
+before the runs).}  Two Mac replays from \code{chk\_c101422} with the
+binary of \code{dd7ec09f}, the cell tracer on level-2 cell
+$(139,138,122)$ (every labelled point of the stage loop, the reaction
+and the coarse-fine sequence; the stage-rate trace with it): dial 0 to
+step 1437 and dial 1 to step 1437 (it aborts in 1436).  The two
+readings predict different traces.  \emph{Causes}: at dial 1 the cell's
+liquid carries an energy with no root on its branch, as a minority the
+floor skipped, at some label before the failing substep (its A7 equal to
+its A6, where dial 0's A7 raises it), and it becomes the host with that
+energy; at dial 0 the same cell's liquid has a root at every label.
+\emph{Exposes}: at dial 1 the cell's liquid has a root, or is absent, at
+every label up to the failing substep's stage-1 entry, and the stage-1
+rate alone makes it rootless; the dial-0 trace differs from it before
+that by amounts that change no regime.  Prediction (Claude): causes,
+since the gate is the only difference between the runs and it acts only
+on rootless minority phases.  Falsifier: the ``exposes'' trace.  Neither
+reading is assumed in what follows; whichever trace appears decides
+whether the next step is in the floor (``causes'') or in the order-4
+hydro stage (``exposes'').  GPU: none; a host diagnostic.
+
 \paragraph{Open for Marc (as of D5; the default since decided, above).}  The default of \code{ps\_wp\_edge\_domain};
 whether to add the resync tripwire; the ghost remedy (the fold on ghosts
 or the limiter clamp, or neither); the floor's refused vapour state.
