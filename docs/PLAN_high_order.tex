@@ -3727,6 +3727,66 @@ remedy this points to replaces step 4's candidates: gate the floor with
 demoted phase is skipped and counted as \code{floor\_skip}.  It is not
 built until (e) and (f) are read.
 
+\paragraph{The next measurement, read (10 December 2026; \code{c6d7a637};
+the Mac, \code{fu31\_fr2}).}  The reference set is bitwise again
+(\code{fr1x}, 21 of 21).  (e) \textbf{Refuted, by orders of
+magnitude}: the floored liquids are not traces.  The printed ones have
+$\alpha_1 = 0.09$ to $0.18$ and $m_1 = 4$ to $7.5$\,kg/m$^3$, and a
+flooring adds $0.6$ to $1.5\times10^{6}$\,J/m$^3$, $12$ to $37$\% of its
+cell's total energy.  Over the four steps of \code{jd2}, by caller:
+\begin{center}
+\begin{tabular}{lrrr}
+caller & floorings & energy added (J/m$^3$, summed) & largest share of a cell \\
+reaction, level 0 & 47 & $4.0\times10^{6}$ & 0.12 \\
+reaction, level 1 & $1\,232$ & $9.9\times10^{7}$ & 0.84 \\
+reaction, level 2 & $14\,163$ & $8.1\times10^{8}$ & 3.28 \\
+regrid or average-down & $1\,467$ & $6.8\times10^{8}$ & 1.91 \\
+\end{tabular}
+\end{center}
+Of the 761 per-rank floor calls that counted, 623 had a share of
+$10^{-3}$ or more, 364 of $0.1$ or more and 17 of 1 or more (the floor
+more than doubled a cell's energy).  All on the liquid slot.  After the
+floor, \code{UEDEN} is reset to $U_{E1} + U_{E2}$, and the relaxation
+that follows conserves \code{UEDEN}, so this energy stays in the
+mixture whatever the relaxation then does to the demoted liquid.  The
+floor is a non-conservative energy source in the 3-D order-4 jet at its
+production settings, on every level and at regrid and average-down;
+the 2-D pipe-break decks show none (step 2 (b)).  The J5 run on peart
+has it: it runs these settings.
+
+(f) \textbf{Holds}.  \code{jp2} (ghost fold, edge check and tripwire
+off; planted) aborts on the host in level-0 step 1424:
+\code{[PS-EOS] NO ROOT}, cell $(96,140,94)$ on level 2, set by
+\code{ctoprim}, $\rho = 42.81070646$, $e = -128\,733.2848$, vapour
+branch, reachable bound $-24\,026.2$ at 1\,K; backtrace through
+\code{construct\_hydro\_source}.  The level-2 reaction before it counts
+the vapour as input already rootless, adding $2.44\times10^{14}$\,J/m$^3$
+($\approx 42.8 \times 5.7\times10^{12}$, a share of $0.9997$ of the
+cell's total).  The cell's own line is missing only because its rank had
+printed its twenty.  (The queue log says exit 0 for this run: the script
+read \code{\$?} after a \code{\$(date)} substitution, which resets it;
+the abort is in the log and the backtraces.  \code{fu31\_fr}'s
+\code{jp} line has the same fault, but that run did reach step 1426.)
+
+\emph{What this settles.}  The floor's gate is the defect, and its size
+in production is large: it is not a cosmetic relabelling of already-bad
+states but an energy source of order the cell's own energy in thousands
+of cells a step.  The remedy (gate the floor with
+\code{ps\_regime\_reach}) is a value change.  Predictions for it, behind
+a dial \code{ps\_floor\_reach} at 0 until Marc decides: (1) dial 0
+bitwise on the reference set and on \code{jd2}'s first step; (2) dial 1
+bitwise on the reference set and the three 2-D pipe-break runs (they
+count no rootless input); (3) dial 1 on the J5 replay at the defaults:
+no ``input already rootless'' line (those phases now skip, counted as
+\code{floor\_skip}), and the run passes step 1426; (4) dial 1 on the
+planted replay: \code{ctoprim} still aborts at $(96,140,94)$ in step
+1424, now with the upstream $e_2 \approx -5.7\times10^{12}$ rather than
+the floor's $-128\,733$ (the floor no longer hides the error's size).
+Falsifiers: any change at dial 0; a change on a deck that counted no
+rootless input; an abort in (3).  GPU: one branch query per Independent
+phase the floor evaluates on the device as well; the pre-test table
+still skips the phases that cannot bind.
+
 \paragraph{Open for Marc (as of D5; the default since decided, above).}  The default of \code{ps\_wp\_edge\_domain};
 whether to add the resync tripwire; the ghost remedy (the fold on ghosts
 or the limiter clamp, or neither); the floor's refused vapour state.
