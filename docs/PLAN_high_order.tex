@@ -4212,6 +4212,47 @@ over-compressed density outside the solver's domain and stays Corridor,
 so ctoprim demotes it and the projection meets it again each sweep.
 GPU: the probe runs on the device; the device line follows the Mac read.
 
+\paragraph{The host-density post-check, read (10 December 2026;
+\code{e720eb6a}, \code{fu31\_pc}).}
+\begin{enumerate}
+\item \textbf{Holds.}  The reference set at dial 0 is bitwise (21 of
+      21), and J5 at step 1428 at dial 0 is bitwise \code{fu31\_ca}'s
+      (0 of 48).
+\item \textbf{Holds, trivially.}  At dial 1 the reference set is bitwise
+      too (21 of 21), and no reference deck counts a single host-density
+      projection: the reference set never meets this branch.
+\item \textbf{Holds in part.}  J5 at dial 1, \code{ps\_floor\_reach} 0,
+      reaches step 1440; \code{proj\_host} and \code{rootless\_host} are
+      0 and \code{postcheck\_skip} is 25\,497 over the run (the same
+      refused cells met again at every sweep).  The tenfold fall of the
+      floorings is \textbf{refuted}: 17\,152 over 1423--1428 against
+      25\,769, a factor 1.5.  But the per-step count falls steadily,
+      3838 at the first step to 790 at the eighteenth, roughly halving
+      every six steps: the post-check stops new rootless liquids from
+      being made, and the floor is working through the stock the
+      checkpoint already held (made before step 1422), meeting each of
+      those cells again every step.  This measures the ``repeat flooring''
+      reading of the audit.  The printed floored cells are again
+      vapour-density liquids (13.7 to 500\,kg/m$^3$), the stock's
+      signature.
+\item \textbf{Holds.}  J5 at dial 1, \code{ps\_floor\_reach} 1, passes
+      step 1436 and reaches 1440; the floor meets no rootless liquid
+      (it skips them by that dial's rule).
+\end{enumerate}
+\emph{What the refused phase does.}  The traced liquid stays
+Corridor, refused on density at every sweep, and keeps compressing:
+$\rho_1 = 1618.76$ at step 5709, $1620.15$ a few steps later, above the
+EOS ceiling (1617.42).  It is carried without a state, as the design
+allows for a Corridor phase.  Whether it stays harmless over a long run
+is not known; the review's dense-side bound (step 5 of its order of
+work) is the measure that would hold it at the ceiling.
+
+\emph{Reading.}  The post-check removes the failure's seed: with it, J5
+passes the step-1436 event at both floor dials.  The defaults of
+\code{ps\_corridor\_postcheck} and \code{ps\_floor\_reach}, and whether
+to resume J5 on peart with them, are Marc's decisions.  The device line
+has not been run.
+
 \paragraph{The category rules reviewed (10 December 2026).}  Before more
 chasing, Marc asked for an independent review (a Fable 5.2 agent, read
 only) of every rule that moves a cell or a phase between categories or
