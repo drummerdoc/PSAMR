@@ -3787,6 +3787,50 @@ rootless input; an abort in (3).  GPU: one branch query per Independent
 phase the floor evaluates on the device as well; the pre-test table
 still skips the phases that cannot bind.
 
+\paragraph{The floor's gate, read (10 December 2026; \code{8f50d743};
+the Mac, \code{fu31\_fr3}).}  \code{PSAMR.ps\_floor\_reach} (0) built as
+planned: after the pre-test, a phase whose $(\rho_k, e_k)$ has no root on
+its slot's branch is skipped and counted \code{floor\_skip}.  The
+comparisons are against the binaries of \code{c6d7a637} (3-D) and
+\code{b0f2ec14} (2-D) kept before the rebuild, so that dial 0 is tested
+where the floor acts, not only on the reference set, which never turns
+it on.  (1) \textbf{Holds}: dial 0 is bitwise on the reference set
+(\code{fr2x}, 21 of 21), on the three 2-D pipe-break runs at step 400
+(24 of 24 \code{Cell\_D} files each), and on the J5 replay at step 1426
+(48 of 48), with the same counts.  (2) \textbf{Holds}: dial 1 is bitwise
+on the three 2-D runs.  (3) \textbf{Holds}: the J5 replay at dial 1
+counts no rootless input (old 16\,909) and passes step 1426 at the same
+$\Delta t$ to ten digits; the lines it still prints are the third class
+of step 1, valid states left below the target temperature (119 liquid,
+18 vapour, against 317 and 21 at dial 0).  (4) \textbf{Holds}: the
+planted replay at dial 1 aborts at $(96,140,94)$ on level 2 in
+\code{ctoprim}, vapour branch, $\rho = 42.81070646$, now with
+$e = -5.689269559\times10^{12}$\,J/kg, the upstream error at full size.
+
+\emph{The size of the change in J5}, dial 1 against dial 0 at step 1426
+(\code{\textasciitilde/tmp/pf3\_diff.py}, boxes common to both): the
+mean difference is $10^{-7}$ to $10^{-5}$ of each field's range on every
+level; the largest is local, $0.09$ (level 0) to $0.47$ (level 2) of
+range in the total energy, $0.33$ in pressure and $0.22$ in
+$x$-velocity on level 2, in the cells the floor used to raise.  Mass on
+level 0 agrees to ten digits.  The domain's total energy is
+$1.9977113951\times10^{7}$\,J at dial 0 (and with the old binary) and
+$1.9977030068\times10^{7}$ at dial 1: the old floor injected
+$8.39\times10^{4}$\,J in four coarse steps, $4.2\times10^{-3}$ of the
+energy in the domain.
+
+\emph{Recommendation (Claude).}  Default 1.  Every deck that has no
+rootless phase is bitwise; where it acts it removes a non-conservative
+energy source of order the cell's own energy, which no other site of the
+solver would apply to these phases; and where an upstream error makes a
+state with no root it lets that error be seen at its true size.  There
+is no reference that says which J5 answer is closer to the truth; the
+case rests on conservation and on consistency with
+\code{ps\_regime\_reach}.  Not yet run on the GPU: the dial-1 J5 replay
+on peart is its device line.  Decision Marc's.  If the default becomes
+1, the J5 run on peart (dial 0, started 9 December) carries this
+injection throughout; whether to restart it at dial 1 is also Marc's.
+
 \paragraph{Open for Marc (as of D5; the default since decided, above).}  The default of \code{ps\_wp\_edge\_domain};
 whether to add the resync tripwire; the ghost remedy (the fold on ghosts
 or the limiter clamp, or neither); the floor's refused vapour state.
