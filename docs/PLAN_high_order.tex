@@ -3838,6 +3838,55 @@ pipe-break decks are bitwise at either value (\code{fu31\_fr3}); the
 (the J5 replay at the new default on peart), and the J5 run on peart,
 which runs at the old value.
 
+\paragraph{The restart at the new default fails on the device (10
+December 2026; peart, \code{566bf83a}, \code{demo3\_3d\_L4\_m6\_o4\_k}).}
+The J5 run at dial 0 (\code{demo3\_3d\_L4\_m6\_o4\_j}) was stopped
+and restarted from \code{chk\_c101422} at the new default.  (The first
+CUDA build, at \code{3117f08c}, failed: the kernel read the dial through
+a function-local static, which device code cannot capture; fixed in
+\code{566bf83a}, no value change.)  The device passes steps 1423--1426,
+the device line of the dial's prediction~3, and the failure channel stops
+the run in level-0 step 1436: three refusals at the check ``hydro stage
+2'' of level-2 step 5741, the first in \code{ctoprim} at level-2 cell
+$(139,138,122)$, liquid branch, $\rho_1 = 0.32278$\,kg/m$^3$, $e_1 =
+-1.33408\times10^{6}$\,J/kg, below the branch's coldest state.
+
+\emph{A recorded claim refuted.}  The reading above said every site that
+queries a branch classifies with \code{ps\_regime\_reach}.  It is true of
+the minority phase only.  \code{ps\_cell\_state} (\src{PS\_state.H},
+\code{ctoprim}) calls the phase with the larger volume fraction the host
+($\alpha_1 \ge \alpha_2$) and always queries it, with the aborting entry
+in the committed code; the host has no gate and cannot be demoted, since
+it defines the cell.  (\code{PSAMR.ps\_host\_eos\_safe}, a non-aborting
+host query, is in Marc's working tree, not committed, and not in the
+device build.)  J5's vapour at $(96,140,94)$ and this liquid are both
+host phases.  At $0.32$\,kg/m$^3$ step 1's table puts the floor's value
+inside the pressure floor's rooted range (0.1065 to 2.48\,kg/m$^3$), so
+at dial 0 the floor turned this host into a state and the run passed;
+at dial 1 the floor skips it and \code{ctoprim} refuses it.  The floor
+thus does two different things to a rootless phase: to a minority phase,
+which the solver demotes, it only adds energy (the $16\,909$ floorings,
+all with $\alpha_1 = 0.09$ to $0.18$); to a host phase, which the solver
+must query, it is the robustness net the floor was made to be, and it
+succeeds wherever its value has a root.
+
+\emph{The plan (predictions before any run).}  Dial value 1 redefined:
+the floor skips a rootless phase only when it is the minority by
+\code{ps\_cell\_state}'s rule ($\alpha_k < \alpha_{other}$, i.e. not
+host); a rootless host is floored as at dial 0.  The count's print tags
+each line host or minority.  (1) On the Mac, the J5 replay to step 1426
+at the new rule is bitwise the old rule's \code{j\_new1} (that run did
+not abort, so no host was skipped in it).  (2) The 2-D pipe-break runs
+stay bitwise (dial 0 and 1 already agree there).  (3) The Mac replay at
+the old rule to step 1440 aborts in \code{ctoprim} on level 2 at
+$(139,138,122)$, liquid, $\rho_1 \approx 0.3228$, in step 1436, as the
+device did; falsifier, no abort or another cell, which would make the
+device and the host diverge before 1436.  (4) The Mac replay at the new
+rule passes step 1440, with the count showing host phases floored from
+no root to a root and no rootless minority floored.  Falsifier: an abort.
+GPU: no new query; one comparison of $\alpha$ per evaluated phase.  Then
+the peart restart at the new rule.
+
 \paragraph{Open for Marc (as of D5; the default since decided, above).}  The default of \code{ps\_wp\_edge\_domain};
 whether to add the resync tripwire; the ghost remedy (the fold on ghosts
 or the limiter clamp, or neither); the floor's refused vapour state.
