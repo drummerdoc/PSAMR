@@ -4110,6 +4110,71 @@ Predictions:
 GPU: none; the audit compiles away on the device, and the dial is
 ignored there.
 
+\paragraph{The review's measurement, read (10 December 2026;
+\code{a93ba22c}, \code{fu31\_ca}).}  The summary lines come two per
+level step: the Strang sequence runs the reaction twice.  The
+post-regrid sweep's counts fall into the next line.
+\begin{enumerate}
+\item \textbf{Holds.}  The reference set at dial 0 is bitwise (21 of
+      21, fingerprint identical), and J5 at dial 1 is bitwise J5 at
+      dial 0 at step 1428 (0 of 48 files differ).
+\item \textbf{Holds exactly.}  At level-2 step 5709 the traced cell
+      exits as \code{ref\_density} ($\rho_1 = 1618.760597$,
+      $e_1 = -346\,944.42$), then \code{proj\_host ROOTLESS} with
+      $\rho_t = 42.18800598$ and $T_{host} = 345.7806$\,K.
+\item \textbf{Refuted as stated; the source found by identity
+      instead.}  Over steps 1423--1426 the projections onto the host's
+      density number 491, and every one leaves the phase rootless.
+      That is a factor 34 below the floor's 16\,909 rootless-liquid
+      floorings of the same steps.  All projections that leave a phase
+      rootless number 1\,112\,755, a factor 66 above.  But the
+      floored liquids are the host-target outputs, cell for cell: the
+      four floored cells the floor printed at regrid in this run,
+      (73,43,34), (75,35,36), (75,28,32) and (74,31,32), are four of
+      the eleven host-target projections the audit printed, with the
+      same $m_k$, $e_k$, $\alpha_k$ and $\rho_k = \rho_h$ to every
+      printed digit (hosts at 304.6, 308.8, 323.2 and 306.7\,K, just
+      above $T_c$).  The floored densities are 13.7 to 500\,kg/m$^3$
+      (319 printed lines; median 124; one above 500), vapour-like, never
+      a saturated liquid's.  Inferred, not measured: the count gap is
+      repeat flooring.  The floor leaves these liquids rootless, the
+      phase is Independent after the projection and is not projected
+      again, so the same cell is floored at every later reaction sweep,
+      on every ghost copy, and at regrid and average-down.  This run's
+      floor count, 25\,769 over 1423--1428 (about 4300 a step), agrees
+      with \code{fu31\_fr}.
+\item \textbf{Refuted.}  The saturated target dominates the rootless
+      count, not the supercritical host: 1\,112\,264 against 491 over
+      the four steps, and density refusals number 1209 against
+      1\,149\,611 energy refusals.  The saturated outputs stay traces
+      ($\alpha_k$ from $10^{-4}$ to $10^{-2}$ at liquid densities), are
+      not in the floor's prints, and are projected again at the next
+      sweep with the same result (the two sweeps of a level step carry
+      nearly the same count, for example 29\,574 and 29\,574 at level-2
+      steps 5688 and 5689).
+\end{enumerate}
+\emph{Found on the way.}  The projection's contract (``its density is
+a state of its branch'') fails for 99.2\,\% of its saturated-target
+writes over the whole run (1\,685\,610 of 1\,698\,569): the phase is
+moved to the saturated density at the host's temperature, but its kept
+energy has no root there.  It also fails for every host-target write.
+The saturated writes are harmless as far as this run shows (the phase
+stays a trace and is never floored), but each costs an EOS probe and a
+write every sweep, for no rooted state.
+
+\emph{Reading.}  The seed of the floor's rootless liquids, and of the
+step-1436 host, is the projection onto a just-supercritical host's
+density: a cold liquid energy at a vapour density, with
+$\alpha_k \approx 0.1$ to $0.35$, which makes the phase Independent and
+rootless.  About 120 such writes a coarse step.  The review's first
+alternative, restricted to this branch, is the smallest change that
+would remove them: before writing onto the host's density, probe
+$(\rho_h, e_k)$ on the own branch and leave the phase untouched
+(counted) if there is no root.  It would change J5 and any deck whose
+corridor phases meet a supercritical host, so it goes behind a dial at
+0.  Whether to build it, and whether to extend it to the saturated
+target, is Marc's decision.
+
 \paragraph{Open for Marc (as of D5; the default since decided, above).}  The default of \code{ps\_wp\_edge\_domain};
 whether to add the resync tripwire; the ghost remedy (the fold on ghosts
 or the limiter clamp, or neither); the floor's refused vapour state.
