@@ -320,7 +320,7 @@ struct PsCounters {
     //  indexed by PsCorrExit (PS_corridor.H); reduced, reported and reset by
     //  ps_corridor_audit_report after each reaction sweep.  The level the
     //  sweep runs on is set around it (-1: the post-regrid sweep).
-    long        corr_audit[12] = {0};
+    long        corr_audit[13] = {0};
     int         corr_audit_level = -1;
     long        corr_audit_printed = 0;   // per rank, never reset: the first 20 rootless outputs
     PsPresDiag  pres;

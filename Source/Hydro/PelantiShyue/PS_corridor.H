@@ -53,21 +53,25 @@
 //  (a pure EOS query; nothing is written), so the dial changes no number.
 //  Exits 0-1 and 5-9 partition the cells met; 2-4 split the probe's
 //  refusals (which go on to 5-9); 10-11 are the projections of 8-9 that
-//  leave the phase with no root.
+//  leave the phase with no root; 12 are the host-density writes the
+//  post-check refused (PSAMR.ps_corridor_postcheck), not in 9.
 enum PsCorrExit : int {
     PS_CX_KEPT_CACHED = 0, PS_CX_KEPT = 1,
     PS_CX_REF_NONFINITE = 2, PS_CX_REF_DENSITY = 3, PS_CX_REF_ENERGY = 4,
     PS_CX_HOST_FAIL = 5, PS_CX_SAT_NOROOT = 6, PS_CX_ALPHA_OUT = 7,
     PS_CX_PROJ_SAT = 8, PS_CX_PROJ_HOST = 9,
-    PS_CX_ROOTLESS_SAT = 10, PS_CX_ROOTLESS_HOST = 11, PS_CX_N = 12
+    PS_CX_ROOTLESS_SAT = 10, PS_CX_ROOTLESS_HOST = 11,
+    PS_CX_POSTCHECK_SKIP = 12,   // PSAMR.ps_corridor_postcheck: a host-density write refused (no root)
+    PS_CX_N = 13
 };
+static_assert(sizeof(PsCounters::corr_audit) / sizeof(long) == PS_CX_N, "PsCounters::corr_audit has one slot per PsCorrExit");
 #if !defined(AMREX_USE_GPU)
 inline int ps_corridor_audit_on() { static const int v = ps_dial_int("ps_corridor_audit", 0); return v; }
 inline const char* ps_corr_exit_name(int x)
 {
     static const char* n[PS_CX_N] = {"kept_cached", "kept", "ref_nonfinite", "ref_density", "ref_energy",
                                      "host_fail", "sat_noroot", "alpha_out", "proj_sat", "proj_host",
-                                     "rootless_sat", "rootless_host"};
+                                     "rootless_sat", "rootless_host", "postcheck_skip"};
     return (x >= 0 && x < PS_CX_N) ? n[x] : "?";
 }
 //  The traced cell's exit (PSAMR.ps_trace_cell on PSAMR.ps_trace_level).
@@ -227,6 +231,26 @@ void ps_corridor_project(int i, int j, int k,
         }
 #endif
         return;
+    }
+    //  The post-check (PSAMR.ps_corridor_postcheck, default 0; follow-up 31):
+    //  onto a supercritical host's density, write only if the phase's kept
+    //  energy has a root there on its own branch.  Measured (fu31_ca): every
+    //  such write in J5 left the phase rootless, and those phases are the
+    //  floor's rootless liquids and the step-1436 host.  The saturated target
+    //  is not checked.
+    if (pr.corridor_postcheck && !(Th < EOS::T_crit())) {
+        const Real ek_pc = U(i,j,k, (kc == 1) ? UE1 : UE2) / mk - ke;
+        Real Pq, Tq, Sq;
+        const hem::Phase3 own_pc = (kc == 1) ? hem::Phase3::Liquid : hem::Phase3::Vapor;
+        if (!EOS::REY2PTS_phase_try(rt, ek_pc, Yq, own_pc, Pq, Tq, Sq)) {
+#if !defined(AMREX_USE_GPU)
+            if (ps_corridor_audit_on() != 0) {
+                ++ps_counters().corr_audit[PS_CX_POSTCHECK_SKIP];
+                ps_corr_audit_trace(i, j, k, kc, "postcheck_skip", mk / ((kc == 1) ? a1 : a2), ek_pc, rt, Th);
+            }
+#endif
+            return;
+        }
     }
     U(i,j,k, UALPHA1) = (kc == 1) ? ak_new : Real(1.0) - ak_new;
 #if !defined(AMREX_USE_GPU)

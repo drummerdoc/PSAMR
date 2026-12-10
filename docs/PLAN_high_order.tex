@@ -4174,6 +4174,43 @@ $(\rho_h, e_k)$ on the own branch and leave the phase untouched
 corridor phases meet a supercritical host, so it goes behind a dial at
 0.  Whether to build it, and whether to extend it to the saturated
 target, is Marc's decision.
+Decision (Marc, 10 December 2026): plan and build it.
+
+\paragraph{The host-density post-check, planned (10 December 2026).}
+\code{PSAMR.ps\_corridor\_postcheck} (default 0), a field of
+\code{PsPres}, so it reaches the device kernels as the other presence
+dials do.  At 1, the projection onto the host's density (host at or
+above $T_c$) first probes $(\rho_h, e_k)$ on the phase's own branch, and
+when there is no root it writes nothing: the phase keeps its volume
+fraction and is met again at the next sweep.  The saturated target is
+untouched.  The audit counts the refusal as a new exit,
+\code{postcheck\_skip}.  Cost: one EOS probe per host-target
+projection (about 120 a coarse step in J5).  Run (Mac): the reference
+set at dial 0, and again at dial 1 with the audit on; J5 from
+\code{chk\_c101422} to step 1428 at dial 0 against \code{fu31\_ca}; J5
+to step 1440 at dial 1 with \code{ps\_floor\_reach} 0 and 1.
+Predictions:
+\begin{enumerate}
+\item At dial 0 the reference set is bitwise and J5 at step 1428 is
+      bitwise \code{fu31\_ca}'s.  Falsifier: any difference.
+\item At dial 1 the reference set changes only in decks whose audit
+      counts a host-target projection; the 1-D Riemann decks (B5, at 260
+      and 270\,K, no supercritical host) are bitwise.  Falsifier: a deck
+      changes with no such count.
+\item J5 at dial 1, \code{ps\_floor\_reach} 0, passes step 1440; the
+      audit shows \code{rootless\_host} 0 and \code{postcheck\_skip}
+      where \code{proj\_host} was; the floor's rootless-liquid
+      floorings over 1423--1428 fall at least tenfold from 25\,769.
+      Falsifier: an abort, or floorings within a factor 10 (another
+      source).
+\item J5 at dial 1, \code{ps\_floor\_reach} 1, passes step 1436 and
+      reaches 1440.  Falsifier: the step-1436 refusal or another abort
+      (a second source of rootless hosts).
+\end{enumerate}
+Unknown, to be read: what the refused phase does next.  It keeps an
+over-compressed density outside the solver's domain and stays Corridor,
+so ctoprim demotes it and the projection meets it again each sweep.
+GPU: the probe runs on the device; the device line follows the Mac read.
 
 \paragraph{Open for Marc (as of D5; the default since decided, above).}  The default of \code{ps\_wp\_edge\_domain};
 whether to add the resync tripwire; the ghost remedy (the fold on ghosts
