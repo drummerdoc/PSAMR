@@ -240,7 +240,7 @@ ps_apply_floor(amrex::MultiFab& S_new, int nghost = 0)
     // floor_pre_skip; the evaluated phases counted floor_eval.
     static const int l_pre = ps_dial_int("ps_floor_pretest", 1);   // default 1, Marc 27 Nov 2026
     const ps_floor_table::View l_view = (l_pre != 0 && tfloor > Real(0.0)) ? ps_floor_table::view(tfloor) : ps_floor_table::View{};
-    // PSAMR.ps_floor_reach (1; default 1, Marc 10 Dec 2026): 1 = the floor classifies a phase as every
+    // PSAMR.ps_floor_reach (0; default 1 from 10 Dec 2026, back to 0 the same day, Marc): 1 = the floor classifies a phase as every
     // branch-querying site does (ps_regime_reach, PS_promote.H): a phase
     // whose (rho_k, e_k) has no root on its slot's branch is demoted to
     // Corridor there, host-slaved and never queried on its branch, so the
@@ -255,7 +255,7 @@ ps_apply_floor(amrex::MultiFab& S_new, int nghost = 0)
     // robustness net it was made to be (a rootless host floored to a root
     // passes; skipped, ctoprim refuses it: J5's restart, step 1436).  The
     // host rule is ps_cell_state's, alpha1 >= alpha2.
-    static const int l_reach_dial = ps_dial_int("ps_floor_reach", 1);   // default 1, Marc 10 Dec 2026
+    static const int l_reach_dial = ps_dial_int("ps_floor_reach", 0);   // default 0 (Marc, 10 Dec 2026: at 1 J5 cannot pass step 1436)
     const int l_reach = l_reach_dial;   // a plain local: a device lambda cannot capture a function-local static
 
     for (amrex::MFIter mfi(S_new); mfi.isValid(); ++mfi) {
