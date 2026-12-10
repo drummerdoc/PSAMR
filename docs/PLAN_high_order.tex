@@ -3517,6 +3517,102 @@ interpolation, so their quotient is the better ghost velocity.  The
 measurement supports keeping the default at 0.  Decision (Marc, 9
 December 2026): \code{ps\_ghost\_mass\_resync} stays 0.
 
+\paragraph{The floor's refused vapour state: the plan (10 December 2026;
+Marc's go to plan).}  \emph{The defect, from the code.}
+\code{ps\_apply\_floor} (\src{PS\_floors.H}) raises a phase's energy at
+fixed density to $e_{tf} = $ \code{RTY2PE\_auto}$(\rho_k, T_{floor})$, the
+energy of the state at that density and 216.6\,K whatever its branch.
+Inside the coexistence densities at $T_{floor}$ (about 14 to
+1180\,kg/m$^3$) that function returns the lever-ruled mixture energy of
+the two saturated ends, and its own comment in \src{pr\_contract.H}
+(committed in \code{c65bf2bc}) says the in-dome value ``must not be
+written into a phase slot''.  The floor writes it into one.  J5's vapour
+at $\rho_2 = 42.8$\,kg/m$^3$ is in the dome at $T_{floor}$, and the value
+it got, $-128\,733$\,J/kg, has no root on the vapour branch, which
+\code{ctoprim} queries next (slot~1 the liquid branch, slot~2 the vapour
+branch, \src{hem\_eos\_api.H}).  Nothing between the floor and
+\code{ctoprim} queries the branch, so check~B passed it.  Outside the
+dome the function evaluates the branch that matches the density, which is
+the slot's own branch for a vapour below 14\,kg/m$^3$ (the vent crater,
+where the floor was meant to work) but not for a liquid slot at a
+vapour-like density.  The pressure floor's inverse (\code{RYP2E},
+auto-detect) may have the same in-dome case; step~1 measures both.  In
+J5 the floor was the last link of a chain the edge check and the
+tripwire now stop earlier, but it can write such a state on its own
+whenever a present phase is denser than saturated vapour (or lighter
+than saturated liquid) at $T_{floor}$ and cold enough for the floor to
+bind.
+
+\emph{Step 1, a table (the Mac, no run, no source change).}  A standalone
+built like \src{PRTab/tools/gen\_table.cpp} (\code{HEM\_NO\_AMREX}): over
+densities $0.1$ to $1200$\,kg/m$^3$, for each slot's branch, $e_{tf}$ and
+$e_{pf}$ (the \code{RYP2E} value at $10^5$\,Pa), whether the branch-locked
+query (\code{state\_from\_rho\_e\_phase\_try}) has a root at each, and the
+temperature of that root.  Predictions: (1) on the vapour branch there is
+no root at $e_{tf}$ over a density interval that begins near the
+saturated vapour density at $T_{floor}$ and contains $42.8$\,kg/m$^3$,
+with $-128\,733$\,J/kg reproduced there; falsifier, a root at $42.8$.
+(2) Below that density $e_{tf}$ has a vapour root at $216.6$\,K to
+$10^{-10}$; falsifier, any other temperature or no root.  (3) No
+prediction for the liquid branch inside the dome or for $e_{pf}$; the
+table records them.  Output: the density intervals, per slot and per
+floor, where the floor writes a state with no root on the slot's branch
+(the refused set), and where it writes one at a temperature other than
+its target.
+
+\emph{Step 2, a count (host only, behind no dial).}  In
+\code{ps\_apply\_floor}, on the host, when a phase is floored, query the
+slot's branch on the new energy (the non-aborting entry) and count the
+refusals, by slot and by floor, beside \code{floor\_eval} in the
+\code{[PS-PROMOTE]} line.  No value changes.  Runs: the Mac cycle (the
+22-run reference set, bitwise and the counts printed), the 2-D pipe-break
+and tube decks at their production settings, XC2D, and the J5 host replay
+of \code{fu31\_trip} with the tripwire and the edge check off.
+Predictions: the reference decks count 0 (their floors bind in the vent
+crater, below the dome's vapour density), and the J5 replay counts 1 at
+$(96,140,94)$ in substep 5693's post-hydro reaction.  Falsifier: a count
+on a production deck, which makes the defect live in production and
+moves step~4 ahead of everything else open.  GPU: the count is compiled
+out of device builds, as the other floor counters are; nothing changes
+there.
+
+\emph{Step 3, a check (option 2 above; dial \code{ps\_floor\_check}).}
+The same query, made to stop the run: on the host an abort naming the
+cell, the slot, $\rho_k$, the old and the floored energy; on the device
+a record in the failure channel under the floors' existing scope
+(\code{SITE\_FLOORS}), so the next check stops the run with the floor
+named.  It changes no value.  Predictions: the Mac cycle and the XC2D
+gate bitwise with nothing fired; the J5 host replay (tripwire and edge
+check off) stops at the floor at $(96,140,94)$ in substep 5693, one
+substep before the old \code{ctoprim} refusal; the device replay from
+\code{chk\_c101422} (same dials) records it there.  Falsifier: a first
+stop anywhere else.  Cost: one branch query per floored phase, and the
+floor binds in few cells.  GPU: one more EOS query on the device where a
+phase is floored, and one more failure kind the headline must name.  The
+default is Marc's; the step's evidence is the cost on the 2-D pipe break,
+where the floor is the step's largest cost.
+
+\emph{Step 4, a remedy (behind a dial at 0; designed after steps 1 and
+2).}  Two candidates, chosen by the table: (a) in the dome, the slot's
+own branch at $T_{floor}$ (\code{state\_from\_T\_v} on that branch,
+continued metastably), the auto value outside it; (b) the auto value
+raised to the slot's branch's coldest reachable energy at that density,
+so the state has a root even if not at $T_{floor}$.  The risk is the one
+the floor's comment names: a branch-locked value can go non-finite or
+jump between mirror cells, and the floor was made branchless to keep
+the 2-D pipe break symmetric.  So the gate is that test: the 2-D pipe
+break's mirror symmetry at round-off with the dial on, the Mac cycle
+bitwise with it off, and the J5 replays with the tripwire and edge check
+off running through substep 5694 without a refusal.  Falsifier for
+either candidate: a symmetry break above round-off, or a non-finite
+floored energy anywhere.  GPU: values change only with the dial; a
+device line at the gate.
+
+\emph{Order.}  Steps 1 and 2 first, since they change nothing; step~3
+whatever they show; step~4 only if step~2 counts on a production deck or
+Marc wants the class closed.  J5 on peart is unaffected: it runs a binary
+built before any of this, with the tripwire and the edge check on.
+
 \paragraph{Open for Marc (as of D5; the default since decided, above).}  The default of \code{ps\_wp\_edge\_domain};
 whether to add the resync tripwire; the ghost remedy (the fold on ghosts
 or the limiter clamp, or neither); the floor's refused vapour state.
