@@ -4231,6 +4231,92 @@ whether to add the resync tripwire; the ghost remedy (the fold on ghosts
 or the limiter clamp, or neither); the floor's refused vapour state.
 GPU: the edge check's device line is D5's prediction 4, which holds.
 
+\subsection*{Follow-up 32: the category rules, step 1 --- one cell classifier, no change of behaviour (planned 10 December 2026; Marc's word)}
+
+\paragraph{Why.}  The review (\src{docs/REVIEW\_phase\_categories.tex})
+proposes one classifier as the base of every later step.  Step 1 builds
+it and routes today's callers through it with every number unchanged, so
+the later steps change behaviour in one place, behind dials.
+
+\paragraph{What exists.}  The decision ``which phase is the host, which
+phase is queried, which EOS entry answers'' is written six times:
+\begin{enumerate}[nosep]
+\item \code{ps\_cell\_state} (\src{PS\_state.H}): pressures; the host
+      always, with the aborting query (or the non-aborting try under
+      \code{ps\_host\_eos\_safe}); the minority only if Independent after
+      the checked promotion.  Its callers: the primitive conversion, the
+      face states, the boundary fill, the NSCBC probe.
+\item The face sound speeds in \code{face\_from\_state}
+      (\src{PS\_hllc.H}), a second pass over the same dispatch for $c$.
+\item \code{ps\_phase\_speeds\_from\_state} (\src{PS\_wavespeed.H}), a
+      third pass for $c$; under it \code{ps\_frozen\_cmix\_from\_state} and
+      \code{ps\_max\_wave\_speed\_from\_state}, which the time step calls once
+      per direction, each call redoing the whole cell.
+\item \code{ps\_safe\_frozen\_cmix\_from\_state} (\src{Timestep.H},
+      uncommitted, \code{ps\_dt\_safe\_eos}).
+\item The replay in \code{PSAMR\_locate\_dt\_cell} (\src{Timestep.H},
+      uncommitted).
+\item The temperature diagnostic (\src{PSAMR.cpp}, \code{computeTemp}):
+      reach-tests \emph{both} phases, the host included, unlike item 1;
+      falls to the mixture inversion for a single-phase cell.
+\end{enumerate}
+
+\paragraph{What step 1 builds.}  One host-and-device function,
+\code{ps\_classify\_cell(U, pr, want)}, returning a \code{PsCellClass}:
+the primitives (today's \code{ps\_cell\_prims}); both raw regimes; for
+each phase whether it was queried and, when asked by \code{want}, its
+pressure, temperature and sound speed from one solve; the host; the
+substitution and floor flags \code{ps\_cell\_state} sets today; and,
+for the temperature diagnostic, the regimes after the checked promotion
+of both phases.  Every caller above becomes a thin reader of it.  To
+stay bitwise, each caller keeps its own semantics in this step, selected
+by \code{want}: the EOS entry it uses today (the aborting pressure and
+sound-speed pair, or the non-aborting try), and whether the host is
+reach-tested (only the temperature diagnostic).  The inconsistency
+between item 1 and item 6 is kept and named, for step 3.  What changes:
+the time step classifies a cell once instead of once per direction, and
+the sound speed comes from the same solve as the pressure wherever the
+EOS entry already returns both.  \code{ps\_cell\_state} stays as a
+wrapper, so no call site outside these six changes.
+
+\paragraph{Prerequisite: Marc's uncommitted edits.}  Items 1--5 and the
+temperature diagnostic are exactly where the uncommitted
+\code{ps\_host\_eos\_safe} and \code{ps\_dt\_safe\_eos} work sits
+(\src{PS\_state.H}, \src{PS\_hllc.H}, \src{PS\_wavespeed.H},
+\src{Timestep.H}, \src{PSAMR.cpp} and the parameter files: about 560
+changed lines in these files, of 840 uncommitted in all).  A refactor cannot be committed in those files without
+staging them.  Either Marc commits that work first and step 1 builds on
+it (the recommended order: the classifier then carries both dials from
+the start), or step 1 is built on the committed code in a separate
+worktree and that work is moved onto the classifier afterwards.  Marc's
+decision; nothing is built before it.
+
+\paragraph{Run (Mac, \code{llvm}).}  Old binaries (before the refactor)
+kept beside the new ones.  The reference set at defaults; the reference
+set again with \code{ps\_host\_eos\_safe=1 ps\_dt\_safe\_eos=1}, old
+against new binary; the three 2-D pipe-break decks to step 400 (floors
+on); J5 from \code{chk\_c101422} to step 1428, at defaults and with both
+dials at 1; the tube with the tiny profiler, old against new.
+
+\paragraph{Predictions.}
+\begin{enumerate}
+\item Bitwise everywhere: the reference set at defaults (21 of 21) and
+      with both dials at 1 (old against new); the 2-D pipe-break decks;
+      J5 at step 1428 at both settings.  Falsifier: any difference.
+\item The time-step estimate costs less: its profile region falls by at
+      least 40\,\% on the 2-D tube at \code{ps\_dt\_safe\_eos=0} (one
+      classification per cell instead of two).  Falsifier: less than
+      20\,\%.
+\item No region of the tube's profile grows by more than 3\,\%, and the
+      run's total wall time does not grow.  Falsifier: either.
+\item Lines: the six dispatch copies become one; the net change in
+      \src{Source/} is negative.
+\end{enumerate}
+GPU: the classifier runs on the device.  The device line is a CUDA build
+and the tube and J5 four-step replay on peart, old binary against new;
+bitwise is expected wherever the device was reproducible before (not the
+two-level XC2D, which was not).
+
 % =====================================================================
 \section{Parked}
 \label{sec:parked}
