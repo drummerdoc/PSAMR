@@ -240,6 +240,17 @@ ps_apply_floor(amrex::MultiFab& S_new, int nghost = 0)
     // floor_pre_skip; the evaluated phases counted floor_eval.
     static const int l_pre = ps_dial_int("ps_floor_pretest", 1);   // default 1, Marc 27 Nov 2026
     const ps_floor_table::View l_view = (l_pre != 0 && tfloor > Real(0.0)) ? ps_floor_table::view(tfloor) : ps_floor_table::View{};
+    // PSAMR.ps_floor_reach (0): 1 = the floor classifies a phase as every
+    // branch-querying site does (ps_regime_reach, PS_promote.H): a phase
+    // whose (rho_k, e_k) has no root on its slot's branch is demoted to
+    // Corridor there, host-slaved and never queried on its branch, so the
+    // floor skips it too (counted floor_skip).  At 0 the floor raises such
+    // a phase to its target energy and, through the UEDEN reset below,
+    // adds that energy to the mixture (follow-up 31: up to 3.3 times a
+    // cell's energy in the 3-D order-4 jet).  The test is the same
+    // non-aborting query, made directly so the promotion counters are not
+    // touched.
+    static const int l_reach = ps_dial_int("ps_floor_reach", 0);
 
     for (amrex::MFIter mfi(S_new); mfi.isValid(); ++mfi) {
         const amrex::Box bx = mfi.growntilebox(nghost);
@@ -301,6 +312,16 @@ ps_apply_floor(amrex::MultiFab& S_new, int nghost = 0)
                     ++ps_counters().floor_pre_skip;
 #endif
                     continue;
+                }
+                if (l_reach != 0) {
+                    const hem::Phase3 brq = (ph == 1) ? hem::Phase3::Liquid : hem::Phase3::Vapor;
+                    Real Pr, Tr, Sr;
+                    if (!EOS::REY2PTS_phase_try(rhok, ek, Y, brq, Pr, Tr, Sr)) {
+#if !defined(AMREX_USE_GPU)
+                        ++ps_counters().floor_skip;
+#endif
+                        continue;
+                    }
                 }
 #if !defined(AMREX_USE_GPU)
                 ++ps_counters().floor_eval;
