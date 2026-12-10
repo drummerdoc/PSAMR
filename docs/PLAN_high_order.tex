@@ -3613,6 +3613,61 @@ whatever they show; step~4 only if step~2 counts on a production deck or
 Marc wants the class closed.  J5 on peart is unaffected: it runs a binary
 built before any of this, with the tripwire and the edge check on.
 
+\paragraph{Step 1, read (10 December 2026; the Mac, no source change).}
+The table (\code{\textasciitilde/tmp/floor\_table.cpp}, backed up; 601
+densities, log-spaced from $0.1$ to $1200$\,kg/m$^3$; $T_{floor} =
+216.6$\,K, $P_{floor} = 10^5$\,Pa) evaluates what \code{ps\_apply\_floor}
+writes for a phase colder than both floors: $e_{tf}$, raised to $e_{pf}$
+only where $P(T_{floor}, \rho_k) < P_{floor}$ (its skip rule).  The
+saturated densities at $T_{floor}$ are $13.625$ and $1230.4$\,kg/m$^3$.
+Prediction~1 \textbf{holds}: at $\rho_2 = 42.81070646$ the floor writes
+$e_{tf} = -128\,733.2848$\,J/kg, J5's number to every digit, in the
+dome, below the vapour branch's lowest energy there ($-24\,026$\,J/kg,
+at 1\,K), so no root.  The refused interval is $19.9$ to
+$469$\,kg/m$^3$; it begins a little above the saturated vapour density,
+not at it.  Prediction~2 \textbf{holds}: from $2.5$ to $13.4$\,kg/m$^3$
+the vapour root is at $216.60$\,K; below $2.5$ the pressure floor binds
+and the root is at $10^5$\,Pa.  The liquid and vapour columns agree
+everywhere the floor writes: the Peng--Robinson energy is one function of
+temperature and volume, and the branches part only past a spinodal.
+Three findings beyond the predictions:
+\begin{enumerate}
+\item In the refused interval the floor cannot create a refusal.  It
+      binds only when $e_k < e_{tf}$, and $e_{tf}$ is already below the
+      branch's lowest energy, so the input had no root either.  There the
+      floor turns one unreachable state into a milder unreachable one
+      (J5: $-5.7\times10^{12}$ to $-128\,733$\,J/kg), which hides the
+      size of the upstream error; it is not the source.
+\item Below $0.105$\,kg/m$^3$ the pressure floor writes an energy above
+      the branch's hottest state (5000\,K): $P_{floor}/(\rho R) > T_{max}$.
+      A valid cold phase there is made rootless by the floor itself.
+      This is the one case where the floor manufactures a refusal.
+\item From $13.6$ to $19.6$ and from $476$ to $1200$\,kg/m$^3$ the
+      floored energy has a root, but at $5$ to $216$\,K and $2$ to
+      $210$\,K: a valid state colder than the floor's target.  The floor
+      raises the energy but does not meet its temperature.
+\end{enumerate}
+
+\emph{Step 2, the predictions revised before any run (finding 1).}  The
+count splits a floored phase with no root on its slot's branch into
+``input already rootless'' and ``made rootless by the floor'', and counts
+``root below the temperature floor'' apart, per slot
+(\code{[PS-FLOORROOT]}, host only, printed per rank only when non-zero,
+with the first twenty cells per rank).  (a) The reference set, whose
+decks turn no floor on, is bitwise (\code{fr0x}) and prints nothing.
+(b) The 2-D pipe-break decks \code{satjet\_demo2} and
+\code{satjet\_demo3} at their production order 2, and
+\code{satjet\_demo3} at J5's order-4 settings, 400 steps each: no ``made
+rootless'' (it needs a phase below $0.105$\,kg/m$^3$); the other two
+classes not predicted.  (c) The J5 host replay planted as
+\code{fu31\_trip}, with the tripwire and the edge check off: one ``input
+already rootless'' on the vapour slot at $(96,140,94)$, $\rho_k =
+42.8107$, $e_k \approx -5.7\times10^{12} \to -128\,733.28$, in substep
+5693's post-hydro reaction, then the host's \code{ctoprim} abort in
+substep 5694.  Falsifier: ``made rootless'' there, or no line.  (d) The
+J5 replay at the defaults, unplanted, to step 1426: no refusal of either
+kind.
+
 \paragraph{Open for Marc (as of D5; the default since decided, above).}  The default of \code{ps\_wp\_edge\_domain};
 whether to add the resync tripwire; the ghost remedy (the fold on ghosts
 or the limiter clamp, or neither); the floor's refused vapour state.
