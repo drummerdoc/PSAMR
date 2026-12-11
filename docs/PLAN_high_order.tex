@@ -4429,6 +4429,38 @@ told from run-to-run noise); the tip to step 1440 at the defaults
       device-failure line.
 \end{enumerate}
 
+\paragraph{The device line, read (11 December 2026).}  Both builds
+exit 0 (57 minutes each).  Every run exits 0 with no \code{[PS-DEVFAIL]}
+line.
+\begin{enumerate}
+\item \textbf{Holds.}  The tip's two runs to 1426 are bitwise (0 of 3
+      \code{Cell\_D} files differ).
+\item \textbf{Refuted.}  The two binaries differ at 1426: 3 of 3
+      \code{Cell\_D} files, one per level.  The device is reproducible, so
+      the difference comes from the code change, not run-to-run noise.  On
+      the Mac the same pair is bitwise (0 of 48).  The printed time and
+      step size at 1426 agree to all ten printed digits
+      ($t = 0.009993502516$, $\Delta t = 6.811868056\times10^{-6}$).
+      Inferred, not measured: \code{nvcc} fuses multiply-adds by default,
+      and moving the sound-speed and mixture-speed formulas into the shared
+      functions changed which products it fuses; the host compiler did not.
+      The size of the difference is not yet measured.
+\item \textbf{Holds.}  The tip reaches 1440 at the defaults and with
+      \code{ps\_floor\_reach} 1, passing step 1436 with no device failure.
+      This is the first device run past 1436 for J5.
+\end{enumerate}
+\emph{Next, planned:} measure the difference at 1426 with
+\code{pf3\_diff.py} (largest and mean difference per level and variable,
+as a fraction of the level's range), and rerun both binaries for one
+step (to 1423) to see whether the first step already differs.
+Predictions: (a) at 1426 the largest difference is at most $10^{-8}$ of
+the range for every variable; (b) the binaries already differ at 1423,
+with a largest difference at most $10^{-12}$ of the range.  Falsifiers: a
+difference above $10^{-6}$ of the range at 1426 (more than four steps of
+round-off growth would give, which would point to a changed decision, a
+branch taken differently, rather than changed rounding); or no difference
+at 1423, which would put the first difference in a later step.
+
 % =====================================================================
 \section{Parked}
 \label{sec:parked}
