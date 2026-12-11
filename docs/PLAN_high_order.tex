@@ -4503,6 +4503,48 @@ list the most-changed cells with both binaries' states.
 \end{enumerate}
 The cell states are read without a prediction, to name the decision.
 
+\paragraph{The step sizes and the cells, read (11 December 2026).}
+\begin{enumerate}
+\item[(c)] \textbf{Refuted.}  The two checkpoint headers at 1423 are
+      identical in their first 14 lines: the time
+      ($0.0099730363151617693$) and every level's step size to 17 digits.
+      The time step is not where the binaries part.  The first difference
+      is inside the step: the face states or the wave speeds, the other two
+      places step 1 touched, compiled differently by \code{nvcc}.
+\item[(d)] \textbf{Holds.}  Each binary's rerun to 1423 is bitwise with
+      its earlier run (0 of 3 files each).
+\end{enumerate}
+The cells.  After one coarse step, 3984 level-0 cells differ in $\rho E$,
+37\,685 on level 1 and 333\,476 on level 2.  So the last-bit difference
+is everywhere the changed kernels run.  The few cells with large
+differences are one spot, nested through the levels.  Each is a
+superheated vapour host (pressure 2.16--2.18\,MPa, host temperature
+286--291\,K, about 30\,K above the saturation temperature at that
+pressure, about 256\,K) carrying a cold liquid trace:
+$\alpha_1$ between $3\times10^{-5}$ and $3\times10^{-3}$ (the Corridor
+regime), liquid density $m_1/\alpha_1$ from 950 to 1200.  At the top
+level-2 cell (193,93,153), $\alpha_1$ is $2.965\times10^{-4}$ in one binary
+and $2.917\times10^{-4}$ in the other (1.6\,\%), $m_1$ 0.3550 against
+0.3493, the host temperature 287.150 against 287.129\,K.
+
+\emph{Next, planned:} trace that cell (\code{PSAMR.ps\_trace\_cell} 193 93
+153 on level 2) in both binaries over step 1423, and compare the two
+traces line by line (largest relative difference over the printed fields;
+the trace prints nine digits, so differences below about $10^{-9}$ read
+as zero).
+\begin{enumerate}
+\item[(e)] The traced runs are bitwise with the untraced runs of the
+      same binary.  Falsifier: a difference (the trace would not be
+      read-only on the device).
+\item[(f)] The relative difference stays at or below $10^{-8}$ through
+      the hydro stages and jumps to $10^{-4}$ or more at a reaction label
+      (the relaxation, the mass transfer) or at the corridor projection:
+      the cell is a Corridor liquid trace, and its $\alpha_1$ moves by
+      1.6\,\% in one step.  Falsifier: the jump appears in a hydro stage's
+      rate, which would point to a branch in the reconstruction or its
+      limiter.
+\end{enumerate}
+
 % =====================================================================
 \section{Parked}
 \label{sec:parked}
