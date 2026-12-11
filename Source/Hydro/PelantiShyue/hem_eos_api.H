@@ -372,11 +372,34 @@ inline bool ps_apply_vanish_fold(V6& U, double alpha_vanish)
 //    ps_mass_transfer_relax_cell.
 //  PSAMR.ps_mt_form (0): the form of the finite-rate step, documented at
 //    its use in ps_mass_transfer_finite_cell.
+//  PSAMR.ps_mt_spin_boost (0): 1 = the SRT area term's sending-phase
+//    factor a_send gets a spinodal-proximity floor,
+//    srt_delta * (1 - prox)^2, prox = clamp(dPdrho / (R_specific T), 0, 1)
+//    of the sending phase (dPdrho = (dP/drho)_T, zero at its spinodal;
+//    R_specific = r_gas()/molar_mass()).  Zero, bit-identical to today's
+//    formula, wherever prox = 1 (dPdrho at or above the ideal-gas value);
+//    grows smoothly, with no new constant beyond reusing srt_delta, as a
+//    phase is driven toward its own spinodal regardless of how small its
+//    own alpha is -- today's formula has no such floor on the sending
+//    side (FUTURE_WORK.md §6.1, option b: "the SRT area closure is
+//    corrected so the rate stays finite ... for a liquid under tension").
+//    Draft, default off; gate and record in docs/PLAN_jet3d.md.
 inline double ps_dial_mt_h_weight()       { static const double v = ps_dial_real("ps_mt_h_weight",      0.5); return v; }
 inline double ps_dial_mt_srt_d()          { static const double v = ps_dial_real("ps_mt_srt_d",         0.1); return v; }
 inline double ps_dial_mt_srt_delta()      { static const double v = ps_dial_real("ps_mt_srt_delta",    0.01); return v; }
 inline int    ps_dial_mt_no_dome_gate()   { static const int    v = ps_dial_int ("ps_mt_no_dome_gate",  0);  return v; }
 inline int    ps_dial_mt_form()           { static const int    v = ps_dial_int ("ps_mt_form",          0);  return v; }
+inline int    ps_dial_mt_spin_boost()     { static const int    v = ps_dial_int ("ps_mt_spin_boost",    0);  return v; }
+//  PSAMR.ps_rho_sat_barrier (0): 1 = the mode-5/mode-6 alpha walk also
+//    refuses (mode 5, at entry) or clamps toward (mode 6, every iteration)
+//    a phase whose density has left [ps_rho_sat_margin, 1/ps_rho_sat_margin]
+//    times its own saturation density at its own temperature (co2_sat_state).
+//    Tighter than the bare EOS validity window (PsPhaseAPI::rho_dom_*),
+//    which a phase can satisfy at a density that is no longer sensibly on
+//    that branch (FUTURE_WORK.md section 6.1).  Draft, default off.
+//  PSAMR.ps_rho_sat_margin (0.5): the band's half-width factor, above.
+inline int    ps_dial_rho_sat_barrier()   { static const int    v = ps_dial_int ("ps_rho_sat_barrier",  0);    return v; }
+inline double ps_dial_rho_sat_margin()    { static const double v = ps_dial_real("ps_rho_sat_margin",  0.5);  return v; }
 
 //  Diagnostic dials, one read each (all default off).
 //  PSAMR.ps_pres_diag (0): [PS-X3]/[PS-DT]/[PS-GATE]/[PS-FLASH-REF] reports.

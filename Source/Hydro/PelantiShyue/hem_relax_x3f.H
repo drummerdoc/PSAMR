@@ -81,6 +81,9 @@ struct PsX3fParams {
     double h_w        = 0.5;      // MT carrier weight (ps_mt_h_weight rule)
     double srt_D      = 0.1;      // SRT geometry scale [m]
     double srt_delta  = 0.01;     // SRT receiving-phase seed
+    bool   spin_boost = false;    // PSAMR.ps_mt_spin_boost: sending-phase spinodal floor
+    bool   sat_barrier = false;   // PSAMR.ps_rho_sat_barrier: saturation-relative alpha barrier
+    double sat_margin  = 0.5;     // PSAMR.ps_rho_sat_margin
     bool   dome_gate  = true;     // the one eligibility question
     int    max_newton = 25;       // adaptive cap per sub-step
     int    fixed_newton = 0;      // > 0: fixed-count mode (see header)
@@ -204,7 +207,7 @@ inline bool ps_x3f_relax_cell(V6& U, const PsPhaseAPI& eos, double dt,
 
     // ---- the base state and the solve
     //  Base: alpha_b, m_kb, U_kb (internal energy per volume), forward states.
-    struct Base { double a, m1, m2, U1, U2, T1, T2, P1, P2, h1, h2, g1, g2, cv1, cv2; bool ok, adm; };
+    struct Base { double a, m1, m2, U1, U2, T1, T2, P1, P2, h1, h2, g1, g2, cv1, cv2, dPdrho1, dPdrho2; bool ok, adm; };
     auto base_from = [&](double a, double m1, double m2, double U1, double U2,
                          double T1, double T2) -> Base {
         Base b{}; b.a = a; b.m1 = m1; b.m2 = m2; b.U1 = U1; b.U2 = U2; b.T1 = T1; b.T2 = T2;
@@ -219,7 +222,7 @@ inline bool ps_x3f_relax_cell(V6& U, const PsPhaseAPI& eos, double dt,
         b.ok = p1.valid && p2.valid;
         b.adm = b.ok && p1.c > 0.0 && p2.c > 0.0 && (a * p1.P + (1.0 - a) * p2.P > 0.0);
         b.P1 = p1.P; b.P2 = p2.P; b.h1 = p1.h; b.h2 = p2.h; b.g1 = p1.g; b.g2 = p2.g;
-        b.cv1 = p1.cv; b.cv2 = p2.cv;
+        b.cv1 = p1.cv; b.cv2 = p2.cv; b.dPdrho1 = p1.dPdrho; b.dPdrho2 = p2.dPdrho;
         return b;
     };
     //  Residual at z for the base b over dtl; n = 3 (mechanical only) or 5.
@@ -234,13 +237,31 @@ inline bool ps_x3f_relax_cell(V6& U, const PsPhaseAPI& eos, double dt,
     //  state cannot carry a rate (a non-positive c_v or T_2, a non-finite
     //  rate).  c_v is frozen in the rate derivatives (the Jacobian).
     auto rates = [&](double m1, double m2, double cv1, double cv2, double T1, double T2,
-                     double a, double g1, double g2, double& rT, double& rM) -> bool {
+                     double a, double g1, double g2, double dPdrho1, double dPdrho2,
+                     double& rT, double& rM) -> bool {
         constexpr double two_pi = 6.283185307179586; const double R_u = eos.r_gas();
         if (!(cv1 > 0.0) || !(cv2 > 0.0) || !(T2 > 0.0)) return false;
         const double inv = 1.0 / (m1 * cv1) + 1.0 / (m2 * cv2);
         rT = joint_pt ? 0.0 : (T1 - T2) / (xp.theta * inv);
         const double a2 = 1.0 - a;
-        const double a_geom = (g1 > g2) ? (a2 + xp.srt_delta) * a : (a + xp.srt_delta) * a2;
+        const bool sends1 = (g1 > g2);
+        //  PSAMR.ps_mt_spin_boost (FUTURE_WORK.md §6.1, option b, draft):
+        //  see the mode-5 kernel (hem_relax_x3.H) for the derivation; the
+        //  same floor on the sending phase's own factor, keyed to the same
+        //  dial, applied here on the flattened (mode-6) operator.  Default
+        //  off; bit-identical to today's formula when off.
+        double spin_term = 0.0;
+        if (xp.spin_boost) {
+            const double dPdrho_s = sends1 ? dPdrho1 : dPdrho2;
+            const double T_s      = sends1 ? T1      : T2;
+            const double Rsp = R_u / eos.molar_mass();
+            const double prox = std::min(std::max(dPdrho_s / (Rsp * T_s), 0.0), 1.0);
+            const double f = 1.0 - prox;
+            spin_term = xp.srt_delta * f * f;
+        }
+        const double a_geom = sends1
+                            ? (a2 + xp.srt_delta) * a + spin_term
+                            : (a + xp.srt_delta) * a2 + spin_term;
         const double Sig = (32.0 / two_pi) * a_geom / xp.srt_D;
         rM = Sig * (m2 / a2) * std::sqrt(eos.molar_mass() / (two_pi * R_u * T2)) * (g1 - g2);
         return std::isfinite(rT) && std::isfinite(rM);
@@ -272,7 +293,7 @@ inline bool ps_x3f_relax_cell(V6& U, const PsPhaseAPI& eos, double dt,
         F[2] = (t.m2 * t.p2.e - (b.U2 + dm * h_c + q + W)) / E_s;
         if (n == 5) {
             double rT = 0.0, rM = 0.0;
-            if (!rates(t.m1, t.m2, t.p1.cv, t.p2.cv, T1, T2, a, t.p1.g, t.p2.g, rT, rM)) return false;
+            if (!rates(t.m1, t.m2, t.p1.cv, t.p2.cv, T1, T2, a, t.p1.g, t.p2.g, t.p1.dPdrho, t.p2.dPdrho, rT, rM)) return false;
             const double T_s = std::max(b.T1, b.T2);
             F[3] = joint_pt ? (T1 - T2) / T_s : (q - q_off - dtl * rT) / E_s;
             F[4] = (dm - dm_off - dtl * rM) / rho_mix;
@@ -342,6 +363,13 @@ inline bool ps_x3f_relax_cell(V6& U, const PsPhaseAPI& eos, double dt,
                 J[3][3] = 1.0 / E_s;          J[3][4] = -dtl * rT_dm / E_s;
             }
             //  rM = Sig(a) rho2 K(T2) (g1 - g2); dg = -s dT + v dP.
+            //  Does not carry PSAMR.ps_mt_spin_boost's floor term: that term
+            //  and its derivative are both exactly zero wherever the clamp
+            //  in rates() is at prox = 1 (every validated case, by
+            //  construction), so this Jacobian stays exact there; only
+            //  near a phase's own spinodal does it become approximate, and
+            //  the line search's existing stall retry (above) already
+            //  falls back to the finite-difference Jacobian in that case.
             const double rho2 = m2 / a2;
             const bool up = (t.p1.g > t.p2.g);
             const double a_geom = up ? (a2 + xp.srt_delta) * a : (a + xp.srt_delta) * a2;
@@ -391,6 +419,27 @@ inline bool ps_x3f_relax_cell(V6& U, const PsPhaseAPI& eos, double dt,
                 a_hi = std::min(a_hi, 1.0 - m2 / eos.rho_dom_hi);
             }
             if (a_lo < a_hi) { if (zz[0] < a_lo) zz[0] = a_lo; if (zz[0] > a_hi) zz[0] = a_hi; }
+            //  PSAMR.ps_rho_sat_barrier (draft, FUTURE_WORK.md section 6.1):
+            //  the same bare-EOS-window gap the mode-5 entry gate closes
+            //  (hem_relax_x3.H), applied per iteration here since alpha is
+            //  a live Newton unknown in this operator: neither phase's
+            //  density may leave [sat_margin, 1/sat_margin] times its own
+            //  saturation density at the iterate's own T.  Its own gate,
+            //  separate from the rho_dom one above: a sat-barrier
+            //  infeasibility (the two phases' bands disjoint) must not
+            //  silently waive the rho_dom clamp already applied.
+            if (xp.sat_barrier) {
+                double rhoL_sat = 0.0, rhoV_sat_unused = 0.0;
+                double rhoL_sat_unused = 0.0, rhoV_sat = 0.0;
+                co2_sat_state(zz[1], rhoL_sat, rhoV_sat_unused);
+                co2_sat_state(zz[2], rhoL_sat_unused, rhoV_sat);
+                double b_lo = ps_const::ALPHA_NEWTON_MIN, b_hi = 1.0 - ps_const::ALPHA_NEWTON_MIN;
+                b_lo = std::max(b_lo, m1 * xp.sat_margin / rhoL_sat);
+                b_hi = std::min(b_hi, m1 / (rhoL_sat * xp.sat_margin));
+                b_lo = std::max(b_lo, 1.0 - m2 / (rhoV_sat * xp.sat_margin));
+                b_hi = std::min(b_hi, 1.0 - m2 * xp.sat_margin / rhoV_sat);
+                if (b_lo < b_hi) { if (zz[0] < b_lo) zz[0] = b_lo; if (zz[0] > b_hi) zz[0] = b_hi; }
+            }
             const double Tlo = double(EOS::fwd_T_min()), Thi = double(EOS::fwd_T_max());
             if (zz[1] < Tlo) zz[1] = Tlo; if (zz[1] > Thi) zz[1] = Thi;
             if (zz[2] < Tlo) zz[2] = Tlo; if (zz[2] > Thi) zz[2] = Thi;
@@ -553,7 +602,7 @@ inline bool ps_x3f_relax_cell(V6& U, const PsPhaseAPI& eos, double dt,
         count(xp.sub_out);
         if (dt > 0.0) {
             double rT0 = 0.0, rM0 = 0.0;
-            if (!rates(b.m1, b.m2, b.cv1, b.cv2, b.T1, b.T2, b.a, b.g1, b.g2, rT0, rM0)) { set_status(X3_DEAD); return false; }
+            if (!rates(b.m1, b.m2, b.cv1, b.cv2, b.T1, b.T2, b.a, b.g1, b.g2, b.dPdrho1, b.dPdrho2, rT0, rM0)) { set_status(X3_DEAD); return false; }
             predict(dt, rT0, rM0, z);
             rc = solve(b, dt, 5, z, t, nit, b1);
         } else {
@@ -579,7 +628,7 @@ inline bool ps_x3f_relax_cell(V6& U, const PsPhaseAPI& eos, double dt,
     //  3 structurally dead; 4 at the equilibrium already (out = bb).
     auto step_once = [&](const Base& bb, double dtl, Base& out) -> int {
         double rT0 = 0.0, rM0 = 0.0;
-        if (!rates(bb.m1, bb.m2, bb.cv1, bb.cv2, bb.T1, bb.T2, bb.a, bb.g1, bb.g2, rT0, rM0)) return 3;
+        if (!rates(bb.m1, bb.m2, bb.cv1, bb.cv2, bb.T1, bb.T2, bb.a, bb.g1, bb.g2, bb.dPdrho1, bb.dPdrho2, rT0, rM0)) return 3;
         if (std::abs(dtl * rT0) < tol_q && std::abs(dtl * rM0) < tol_m) { out = bb; return 4; }
         double z[5] = { bb.a, bb.T1, bb.T2, 0.0, 0.0 };
         int nit = 0; Trial t{};

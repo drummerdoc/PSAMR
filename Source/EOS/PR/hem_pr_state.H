@@ -1102,6 +1102,111 @@ inline State state_from_rho_e(const PRFluid& f, amrex::Real rho, amrex::Real e_t
 }
 
 // =====================================================================
+//  state_from_rho_e_try — non-aborting twin of state_from_rho_e, exactly
+//  as state_from_rho_e_phase_try is the non-aborting twin of
+//  state_from_rho_e_phase: same dome-clamped classification and the same
+//  bracketed solves, but a bracket miss returns false with the nearest
+//  bracket-end state in `out` (for reporting, or for a caller to use
+//  directly) instead of aborting.  A fresh copy of state_from_rho_e's
+//  body rather than a refactor of it, so that function's already-proven
+//  default path is untouched (follow-up 28: PSAMR.ps_host_eos_safe
+//  reaches this mixture auto-detect entry too, from PSAMR::computeTemp's
+//  single-phase UTEMP inversion -- a seventh independent no-root call
+//  site, found still aborting with the dial on because this entry had no
+//  non-aborting twin at all until now).
+// =====================================================================
+AMREX_GPU_HOST_DEVICE
+inline bool state_from_rho_e_try(const PRFluid& f, amrex::Real rho, amrex::Real e_target,
+                                 State& out)
+{
+    constexpr amrex::Real T_TRIPLE = T_triple_CO2;
+    constexpr amrex::Real T_MIN    = amrex::Real(1.0);
+    constexpr amrex::Real T_MAX    = amrex::Real(5000.0);
+    const amrex::Real Tc  = f.pr.Tc;
+    const amrex::Real v_m = v_PR_from_rho(f, rho);
+    const amrex::Real v   = amrex::Real(1.0)/rho;
+
+    struct Locus { amrex::Real e, x, rhoL, rhoV; };
+    auto locus_at = [&](amrex::Real T) -> Locus {
+        State L = satStateL(f, T), V = satStateV(f, T);
+        amrex::Real vL = amrex::Real(1.0)/L.rho, vV = amrex::Real(1.0)/V.rho;
+        amrex::Real x  = (v - vL)/(vV - vL);
+        if (x < amrex::Real(0)) x = amrex::Real(0);
+        if (x > amrex::Real(1)) x = amrex::Real(1);
+        return { (amrex::Real(1)-x)*L.e + x*V.e, x, L.rho, V.rho };
+    };
+
+    // Bracketed single-phase solve, non-aborting: a bracket miss returns
+    // false with the nearest bracket end in `o`, same formulas and order
+    // of operations as solve_single above.
+    auto solve_single_try = [&](Phase3 ph, amrex::Real Ta, amrex::Real Tb, State& o) -> bool {
+        State sa = state_from_T_v(f, Ta, v_m, ph, true);   // bracket end
+        State sb = state_from_T_v(f, Tb, v_m, ph, true);   // bracket end
+        if (e_target <= sa.e) { o = sa; return false; }
+        if (e_target >= sb.e) { o = sb; return false; }
+        {
+            amrex::Real Tn = f.pr.Tc * amrex::Real(0.8);
+            if (ps_newton_solve_T(f, v_m, e_target*f.M, Tn, 0, 0) &&
+                Tn > Ta && Tn < Tb) {
+                State mn = state_from_T_v(f, Tn, v_m, ph);
+                if (std::abs(mn.e - e_target) <=
+                    amrex::Real(1e-10)*std::abs(e_target) + amrex::Real(1e-6)) {
+                    o = mn; return true;
+                }
+            }
+        }
+        amrex::Real a = Ta, b = Tb, fa = sa.e - e_target, fb = sb.e - e_target;
+        amrex::Real T = amrex::Real(0.5)*(a+b);
+        for (int it = 0; it < 100; ++it) {
+            amrex::Real c = (a*fb - b*fa)/(fb - fa);
+            amrex::Real lo_ = (a < b) ? a : b, hi_ = (a < b) ? b : a;
+            if (!(c > lo_ && c < hi_)) c = amrex::Real(0.5)*(a+b);
+            amrex::Real fc = e_from_T_v(f, c, v_m) - e_target;
+            T = c;
+            if (std::abs(fc) <= amrex::Real(1e-12)*std::abs(e_target) + amrex::Real(1e-9) ||
+                std::abs(b - a) < amrex::Real(1e-13)*std::abs(c) + amrex::Real(1e-14)) break;
+            if (fc*fb < amrex::Real(0)) { a = b; fa = fb; } else { fa *= amrex::Real(0.5); }
+            b = c; fb = fc;
+        }
+        o = state_from_T_v(f, T, v_m, ph);
+        return true;
+    };
+
+    {
+        State Ltr = satStateL(f, T_TRIPLE), Vtr = satStateV(f, T_TRIPLE);
+        if (rho >= Ltr.rho) return solve_single_try(Phase3::Liquid, T_MIN, T_MAX, out);
+        if (rho <= Vtr.rho) return solve_single_try(Phase3::Vapor,  T_MIN, T_MAX, out);
+    }
+
+    Locus lo = locus_at(T_TRIPLE);
+    Locus hi = locus_at(amrex::Real(0.999999)*Tc);
+
+    if (e_target <= lo.e)
+        return solve_single_try((rho >= lo.rhoL) ? Phase3::Liquid : Phase3::Vapor, T_MIN, T_MAX, out);
+    if (e_target >= hi.e)
+        return solve_single_try((rho >= hi.rhoL) ? Phase3::Liquid : Phase3::Vapor, T_MIN, T_MAX, out);
+
+    amrex::Real a = T_TRIPLE, b = amrex::Real(0.999999)*Tc;
+    amrex::Real fa = lo.e - e_target, fb = hi.e - e_target;
+    amrex::Real T = amrex::Real(0.5)*(a+b), xq = amrex::Real(0.5);
+    for (int it = 0; it < 100; ++it) {
+        amrex::Real c = (a*fb - b*fa)/(fb - fa);
+        amrex::Real lo_ = (a < b) ? a : b, hi_ = (a < b) ? b : a;
+        if (!(c > lo_ && c < hi_)) c = amrex::Real(0.5)*(a+b);
+        Locus m = locus_at(c);
+        amrex::Real fc = m.e - e_target;
+        T = c; xq = m.x;
+        if (std::abs(fc) <= amrex::Real(1e-12)*std::abs(e_target) + amrex::Real(1e-9) ||
+            std::abs(b - a) < amrex::Real(1e-13)*std::abs(c) + amrex::Real(1e-14)) break;
+        if (fc*fb < amrex::Real(0)) { a = b; fa = fb; } else { fa *= amrex::Real(0.5); }
+        b = c; fb = fc;
+    }
+    if (xq > amrex::Real(0) && xq < amrex::Real(1)) { out = state_from_T_x(f, T, xq); return true; }
+    // locus degenerated at the solution -> genuinely single phase
+    return solve_single_try((xq <= amrex::Real(0)) ? Phase3::Liquid : Phase3::Vapor, T_MIN, T_MAX, out);
+}
+
+// =====================================================================
 //  state_from_rho_e_phase_try — branch-locked (rho,e) -> State.  Skips
 //  the dome check and evaluates the requested branch, continued
 //  metastably past the saturation envelope: what the six-equation model

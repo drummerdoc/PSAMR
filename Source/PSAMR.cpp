@@ -310,6 +310,14 @@ PSAMR::read_params()
     amrex::Error("Cannot have max_dt < fixed_dt");
   }
 
+  if (dt_collapse_ratio < 0.0) {
+    amrex::Error("PSAMR.dt_collapse_ratio must be >= 0 (0 disables the check)");
+  }
+  {   // resolved value -> job_info, as the ps_* dials are
+    amrex::ParmParse ppr("PSAMR");
+    ppr.add("dt_collapse_ratio", dt_collapse_ratio);
+  }
+
   // Read tagging parameters
   read_tagging_params();
 
@@ -640,6 +648,7 @@ amrex::Real PSAMR::estTimeStep(amrex::Real /*dt_old*/)
     //  Use the flux's own wave speed for dt when the PS integrator is on
     //  (PS_dt.H).  Host reads, captured by value.
     const int    l_ps_hydro_dt = ps_hydro;
+    const int    l_ps_dt_safe  = ps_dt_safe_eos;
     const PsPres l_pr_dt       = ps_presence_params();
 #endif
 
@@ -652,7 +661,7 @@ amrex::Real PSAMR::estTimeStep(amrex::Real /*dt_old*/)
           return PSAMR_estdt_hydro(
             bx, fab_arr, flag_arr,
 #ifdef USE_PS_HYDRO
-            l_ps_hydro_dt, l_pr_dt,
+            l_ps_hydro_dt, l_ps_dt_safe, l_pr_dt,
 #endif
             AMREX_D_DECL(dx1, dx2, dx3));
         });
@@ -663,7 +672,7 @@ amrex::Real PSAMR::estTimeStep(amrex::Real /*dt_old*/)
           ) -> amrex::Real {
             return PSAMR_estdt_hydro( bx, fab_arr,
 #ifdef USE_PS_HYDRO
-                                     l_ps_hydro_dt, l_pr_dt,
+                                     l_ps_hydro_dt, l_ps_dt_safe, l_pr_dt,
 #endif
                                      AMREX_D_DECL(dx1, dx2, dx3));
         });
@@ -729,6 +738,80 @@ amrex::Real PSAMR::estTimeStep(amrex::Real /*dt_old*/)
 }
 
 void
+PSAMR::abort_on_dt_collapse(int lev, amrex::Real dt_old, amrex::Real dt_new)
+{
+  // Print the collapse summary FIRST, before locating the limiting cell
+  // below -- which is itself a non-aborting replay (PSAMR_locate_dt_cell,
+  // Source/Utils/Timestep.H), so this line is never at risk, but the
+  // ordering is cheap insurance and keeps the two prints in a fixed order.
+  amrex::Print() << "[DT-COLLAPSE] level " << lev
+                 << " step " << parent->levelSteps(lev)
+                 << ": dt collapsed from " << dt_old << " to " << dt_new
+                 << " (ratio " << dt_old / dt_new
+                 << " > PSAMR.dt_collapse_ratio = " << dt_collapse_ratio
+                 << ").  This is evidence a state has already gone bad "
+                 << "(ground rule 2); locating the limiting cell next.\n";
+
+  // Locate the cell whose wave speed sets this rank's local hydro dt, by
+  // the same formula estTimeStep used (Source/Utils/Timestep.H) but
+  // through the non-aborting EOS queries, so it can report a no-root
+  // cell instead of crashing on it.  A plain MPI min on the ordinary
+  // (non-no-root) case: order-independent, so every rank's local value is
+  // compared against the reduced minimum for an exact match, no
+  // tolerance needed.
+  const amrex::MultiFab& stateMF = get_new_data(State_Type);
+  const auto& dx = geom.CellSizeArray();
+  amrex::Real AMREX_D_DECL(dx1 = dx[0], dx2 = dx[1], dx3 = dx[2]);
+#ifdef USE_PS_HYDRO
+  const int    l_ps_hydro_dt = ps_hydro;
+  const PsPres l_pr_dt       = ps_presence_params();
+#endif
+#ifdef AMREX_USE_EB
+  auto const& fact = dynamic_cast<amrex::EBFArrayBoxFactory const&>(stateMF.Factory());
+  auto const& flag = fact.getMultiEBCellFlagFab();
+  const auto loc = PSAMR_locate_dt_cell(stateMF, flag,
+#else
+  const auto loc = PSAMR_locate_dt_cell(stateMF,
+#endif
+#ifdef USE_PS_HYDRO
+      l_ps_hydro_dt, l_pr_dt,
+#endif
+      AMREX_D_DECL(dx1, dx2, dx3));
+
+  if (loc.no_root) {
+    // The cell that actually broke: a phase whose (rho_k, e_k) has no
+    // EOS root at all, found via the same unconditional host-phase /
+    // checked-promotion minority-phase dispatch ps_max_wave_speed_from_state
+    // uses (PS_wavespeed.H, PS_state.H), just through the non-aborting
+    // query.  On the device this phase's branch-locked query still ran
+    // (ps_max_wave_speed_from_state has no reachability gate for the host
+    // phase), but amrex::Abort is a no-op there under NDEBUG (FUTURE_WORK
+    // item 13), so it returned a garbage wave speed instead of stopping.
+    amrex::AllPrint() << "[DT-COLLAPSE] NO-ROOT cell (i,j,k) = ("
+                       << loc.nr_i << "," << loc.nr_j << "," << loc.nr_k
+                       << ") on rank " << amrex::ParallelDescriptor::MyProc()
+                       << ", level " << lev << ": "
+                       << (loc.nr_is_liquid ? "LIQUID" : "VAPOR")
+                       << " phase rho = " << loc.nr_rho
+                       << " kg/m3, e = " << loc.nr_e << " J/kg has no root "
+                       << "on that branch.\n";
+  }
+
+  amrex::Real global_local_dt = loc.dt;
+  amrex::ParallelDescriptor::ReduceRealMin(global_local_dt);
+  if (!loc.no_root && loc.dt == global_local_dt && loc.i != -1) {
+    amrex::AllPrint() << "[DT-COLLAPSE] limiting cell (i,j,k) = ("
+                       << loc.i << "," << loc.j << "," << loc.k
+                       << ") on rank " << amrex::ParallelDescriptor::MyProc()
+                       << ", level " << lev << "\n";
+  }
+  amrex::ParallelDescriptor::Barrier();
+
+  amrex::Abort("PSAMR: dt collapse detected (PSAMR.dt_collapse_ratio); "
+               "see the [DT-COLLAPSE] message above.");
+}
+
+void
 PSAMR::computeNewDt(
   int finest_level,
   int /*sub_cycle*/,
@@ -752,6 +835,24 @@ PSAMR::computeNewDt(
   for (int i = 0; i <= finest_level; i++) {
     PSAMR& adv_level = getLevel(i);
     dt_min[i] = adv_level.estTimeStep(dt_level[i]);
+  }
+
+  // Follow-up 28 (FUTURE_WORK item 12): a level's own dt collapsing by more
+  // than dt_collapse_ratio in a single step is evidence a state has already
+  // gone bad (rule 2), not a physical CFL change -- a shock's arrival moves
+  // dt by a factor of 2-3, not 100 (rule 1's test clause).  Checked on the
+  // raw estimate, before the post-regrid and change_max clamps below, since
+  // both only bound dt from above.  Scanned finest-to-coarsest: a defect
+  // forms on the finest level that resolves it and only reaches a coarser
+  // level's own state through avgDown/reflux one step later, so checking
+  // the finest level first names the state where the defect actually is,
+  // not where it was last seen.
+  if (dt_collapse_ratio > 0.0) {
+    for (int i = finest_level; i >= 0; i--) {
+      if (dt_level[i] > 0.0 && dt_min[i] < dt_level[i] / dt_collapse_ratio) {
+        getLevel(i).abort_on_dt_collapse(i, dt_level[i], dt_min[i]);
+      }
+    }
   }
 
   if (fixed_dt <= 0.0) {
@@ -1659,11 +1760,21 @@ PSAMR::computeTemp(amrex::MultiFab& S, int ng, bool reset_e)
 #endif
            const amrex::Real ke =
              amrex::Real(0.5) * (px*px + py*py + pz*pz) * rhoInv * rhoInv;
+           // PSAMR.ps_host_eos_safe: the same non-aborting try the hydro
+           // path already uses (PS_state.H) instead of the unconditional,
+           // aborting branch-locked entry -- this diagnostic's own
+           // independent query of the identical (rk,ek) was a no-root
+           // call site of its own (follow-up 28).  On a no-root verdict
+           // Tq is the nearest bracket-end temperature.
            auto Tph = [&](int ph, amrex::Real rk, amrex::Real ek) -> amrex::Real {
              amrex::Real Pq, Tq, Sq;
-             EOS::REY2PTS_phase(rk, ek, massfrac,
-                                (ph == 1) ? hem::Phase3::Liquid
-                                          : hem::Phase3::Vapor, Pq, Tq, Sq);
+             const hem::Phase3 phq = (ph == 1) ? hem::Phase3::Liquid
+                                                : hem::Phase3::Vapor;
+             if (l_pr.host_eos_safe) {
+               EOS::REY2PTS_phase_try(rk, ek, massfrac, phq, Pq, Tq, Sq);
+             } else {
+               EOS::REY2PTS_phase(rk, ek, massfrac, phq, Pq, Tq, Sq);
+             }
              return Tq;
            };
            // Presence dispatch (docs/MODEL_AND_ALGORITHM.md §4): the
@@ -1714,9 +1825,25 @@ PSAMR::computeTemp(amrex::MultiFab& S, int ng, bool reset_e)
        }
 #endif
        // Mixture inversion: every non-PS cell, and PS cells that are
-       // single-phase (one phase Absent).
+       // single-phase (one phase Absent).  PSAMR.ps_host_eos_safe: the
+       // mixture auto-detect's own non-aborting try (EOS::REY2T_try) at
+       // this same (rho,e) -- this call's own, independent no-root abort
+       // (a single-phase cell whose survivor energy has drifted out of
+       // the EOS's reachable range) was a seventh call site of follow-up
+       // 28, found still live because the mixture entry had no safe
+       // twin until now.  On a no-root verdict T is the nearest
+       // bracket-end value, same "clamp the diagnostic" spirit as the
+       // sub-triple-point floor just below.
        if (!ps_T_set) {
+#ifdef USE_PS_HYDRO
+         if (l_pr.host_eos_safe) {
+           EOS::REY2T_try(rho, e, massfrac, T);
+         } else {
+           EOS::REY2T(rho, e, massfrac, T);
+         }
+#else
          EOS::REY2T(rho, e, massfrac, T);
+#endif
          Sarr(i, j, k, UTEMP) = T;
        }
 #ifdef USE_PS_HYDRO

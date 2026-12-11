@@ -25,7 +25,12 @@
 //  G3 outcomes, without re-running any test.
 //
 //  Device-safe: no statics, no ParmParse; the EOS calls carry the
-//  portability of the backend.  Dials: none (PsPres arrives by value).
+//  portability of the backend.  Dials: none read here directly;
+//  PSAMR.ps_host_eos_safe (0) arrives already resolved in pr.host_eos_safe
+//  (PS_presence.H) and gates the host-phase query below, which then also
+//  carries the host's sound speed (host_c) out of the same solve, so a
+//  consumer needing it (face_from_state, PS_hllc.H) never re-queries the
+//  host branch at this (rho,e) on its own.
 // =====================================================================
 #ifdef USE_PS_HYDRO
 
@@ -59,6 +64,25 @@ struct PsCellState {
     bool        queried1, queried2;   // this phase's branch EOS was queried
     amrex::Real P1, P2;           // branch-locked per-phase pressures after G3
     bool        host_floored;     // the host's P was below P_FLOOR_PA and floored
+    bool        host_no_root;     // PSAMR.ps_host_eos_safe: the host phase had no
+                                   // EOS root at all (host_floored is also set)
+    amrex::Real host_c;           // PSAMR.ps_host_eos_safe: the host phase's sound
+                                   // speed from the same try that set P1/P2, so a
+                                   // consumer (face_from_state, PS_hllc.H) never
+                                   // re-queries the host branch at this (rho,e) --
+                                   // a second, independent solve of the same no-root
+                                   // state is exactly what aborted (follow-up 28).
+                                   // C_MIN on host_no_root; unset (never read) when
+                                   // the dial is off.
+    amrex::Real minority_c;       // PSAMR.ps_host_eos_safe: the minority phase's
+                                   // sound speed from the same try ps_regime_reach
+                                   // (PS_promote.H) already used to confirm it
+                                   // Independent, so a consumer never re-queries it
+                                   // either -- the reachability probe and the
+                                   // production REY2Cs_* entry are different
+                                   // solvers and can disagree even when the probe
+                                   // passed (follow-up 28).  Valid iff queried_k is
+                                   // true for the minority phase; unset otherwise.
     bool        p1_substituted, p2_substituted;   // minority P replaced by the host's
     amrex::Real P_mix;            // alpha1 P1 + alpha2 P2
 };
@@ -146,28 +170,75 @@ ps_cell_state(const amrex::Real U[NVAR], const PsPres& pr) noexcept
     s.host_is_1 = (s.alpha1 >= s.alpha2);
     s.p1_substituted = false;
     s.p2_substituted = false;
+    s.host_no_root = false;
     if (s.host_is_1) {
         s.queried1 = true;
-        EOS::REY2P_liquid(s.rho1, s.e1, Y, s.P1);
+        if (pr.host_eos_safe) {
+            // PSAMR.ps_host_eos_safe: the same non-aborting query the
+            // minority-phase reachability gate already uses (PS_promote.H),
+            // now also covering the host, which has no gate of its own.  A
+            // no-root state is floored exactly as an in-range-but-below-
+            // floor one already is (host_floored), never aborted.  The P,T,S
+            // try's sibling that also returns c (REY2PTSc_phase_try) is used
+            // rather than a bare P try, so a consumer needing the host's
+            // sound speed (face_from_state, PS_hllc.H) reads it from this
+            // same solve instead of re-querying the host branch at this
+            // (rho,e) independently -- a second, different-solver query of
+            // an already-confirmed state is exactly what still aborted the
+            // first time this was tried (follow-up 28).
+            Real Th, Sh;
+            s.host_no_root = !EOS::REY2PTSc_phase_try(s.rho1, s.e1, Y, hem::Phase3::Liquid, s.P1, Th, Sh, s.host_c);
+            if (s.host_no_root) s.host_c = ps_const::C_MIN;
+        } else {
+            EOS::REY2P_liquid(s.rho1, s.e1, Y, s.P1);
+        }
         // phase_pressure_ok ignores its second argument; 0 asks only
         // "is this above P_FLOOR_PA?" without restating the constant.
-        s.host_floored = !ps_guard::phase_pressure_ok(s.P1, Real(0.0));
-        s.P1 = ps_guard::sanitize_stock_pressure(s.P1);      // host: floor only
+        s.host_floored = s.host_no_root || !ps_guard::phase_pressure_ok(s.P1, Real(0.0));
+        s.P1 = s.host_no_root ? Real(ps_guard::P_FLOOR_PA)
+                               : ps_guard::sanitize_stock_pressure(s.P1);   // host: floor only
         s.queried2 = s.exists2
                   && ps_regime_reach(s.rg2, s.rho2, s.e2, /*liquid=*/false, pr) == PsRegime::Independent;
         if (s.queried2) {
-            EOS::REY2P_vapor(s.rho2, s.e2, Y, s.P2);
+            if (pr.host_eos_safe) {
+                // ps_regime_reach just confirmed Independent on this same
+                // (rho,e) with the try-family solver (REY2PTS_phase_try);
+                // REY2PTSc_phase_try is that same family (identical solve on
+                // the analytic backend), so this cannot fail where the gate
+                // just passed it, unlike the REY2P_vapor/REY2Cs_vapor pair
+                // it replaces.
+                Real T2, S2;
+                if (!EOS::REY2PTSc_phase_try(s.rho2, s.e2, Y, hem::Phase3::Vapor, s.P2, T2, S2, s.minority_c)) {
+                    s.P2 = s.P1; s.minority_c = ps_const::C_MIN;
+                }
+            } else {
+                EOS::REY2P_vapor(s.rho2, s.e2, Y, s.P2);
+            }
             s.p2_substituted = ps_guard::sanitize_phase_pressure(s.P2, s.P1);
         } else { s.P2 = s.P1; }
     } else {
         s.queried2 = true;
-        EOS::REY2P_vapor(s.rho2, s.e2, Y, s.P2);
-        s.host_floored = !ps_guard::phase_pressure_ok(s.P2, Real(0.0));
-        s.P2 = ps_guard::sanitize_stock_pressure(s.P2);
+        if (pr.host_eos_safe) {
+            Real Th, Sh;
+            s.host_no_root = !EOS::REY2PTSc_phase_try(s.rho2, s.e2, Y, hem::Phase3::Vapor, s.P2, Th, Sh, s.host_c);
+            if (s.host_no_root) s.host_c = ps_const::C_MIN;
+        } else {
+            EOS::REY2P_vapor(s.rho2, s.e2, Y, s.P2);
+        }
+        s.host_floored = s.host_no_root || !ps_guard::phase_pressure_ok(s.P2, Real(0.0));
+        s.P2 = s.host_no_root ? Real(ps_guard::P_FLOOR_PA)
+                               : ps_guard::sanitize_stock_pressure(s.P2);
         s.queried1 = s.exists1
                   && ps_regime_reach(s.rg1, s.rho1, s.e1, /*liquid=*/true, pr) == PsRegime::Independent;
         if (s.queried1) {
-            EOS::REY2P_liquid(s.rho1, s.e1, Y, s.P1);
+            if (pr.host_eos_safe) {
+                Real T1, S1;
+                if (!EOS::REY2PTSc_phase_try(s.rho1, s.e1, Y, hem::Phase3::Liquid, s.P1, T1, S1, s.minority_c)) {
+                    s.P1 = s.P2; s.minority_c = ps_const::C_MIN;
+                }
+            } else {
+                EOS::REY2P_liquid(s.rho1, s.e1, Y, s.P1);
+            }
             s.p1_substituted = ps_guard::sanitize_phase_pressure(s.P1, s.P2);
         } else { s.P1 = s.P2; }
     }

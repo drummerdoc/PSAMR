@@ -45,6 +45,8 @@ pp.query("max_dt", max_dt);
 pp.query("cfl", cfl);
 pp.query("init_shrink", init_shrink);
 pp.query("change_max", change_max);
+pp.query("dt_collapse_ratio", dt_collapse_ratio);
+pp.query("ps_dt_safe_eos", ps_dt_safe_eos);
 pp.query("bndry_func_thread_safe", bndry_func_thread_safe);
 pp.query("sum_interval", sum_interval);
 pp.query("sum_per", sum_per);

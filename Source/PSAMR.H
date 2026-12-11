@@ -213,6 +213,10 @@ public:
   // Estimate time step.
   amrex::Real estTimeStep (amrex::Real dt_old);
 
+  // Follow-up 28 (FUTURE_WORK item 12): abort on a collapsed dt, naming
+  // the level, the step, both dt values and the limiting cell.
+  void abort_on_dt_collapse (int lev, amrex::Real dt_old, amrex::Real dt_new);
+
   // Compute initial time step.
   amrex::Real initialTimeStep ();
 

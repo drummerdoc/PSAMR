@@ -489,6 +489,9 @@ ps_x3_params_from_dials()
     xp.h_w            = hem::ps_dial_mt_h_weight();
     xp.srt_D          = hem::ps_dial_mt_srt_d();
     xp.srt_delta      = hem::ps_dial_mt_srt_delta();
+    xp.spin_boost     = hem::ps_dial_mt_spin_boost() != 0;
+    xp.sat_barrier    = hem::ps_dial_rho_sat_barrier() != 0;
+    xp.sat_margin     = hem::ps_dial_rho_sat_margin();
     xp.coexist_action = ps_coexist_action();
     return xp;
 }
@@ -516,6 +519,9 @@ ps_x3f_params_from_dials()
     const hem::PsX3Params xp = ps_x3_params_from_dials();
     hem::PsX3fParams xf;
     xf.theta = xp.theta; xf.h_w = xp.h_w; xf.srt_D = xp.srt_D; xf.srt_delta = xp.srt_delta;
+    xf.spin_boost = xp.spin_boost;
+    xf.sat_barrier = xp.sat_barrier;
+    xf.sat_margin  = xp.sat_margin;
     xf.coexist_action = xp.coexist_action;
     static const int    jac   = ps_dial_int("ps_x3f_jac", 0);
     static const int    fixed = ps_dial_int("ps_x3f_fixed_newton", 0);

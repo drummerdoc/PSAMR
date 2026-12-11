@@ -13,6 +13,7 @@
 #define HEM_RELAX_X3_H
 
 #include "hem_eos_api.H"
+#include "hem_flash.H"   // co2_sat_state, for PSAMR.ps_rho_sat_barrier
 
 namespace hem {
 
@@ -38,6 +39,15 @@ struct PsPressureRelaxParams {
     //  the caller sets here (-1 when unknown).
     int    trace_max = 0;
     int    ci = -1, cj = -1, ck = -1;
+    //  PSAMR.ps_rho_sat_barrier (0; draft, FUTURE_WORK.md section 6.1):
+    //  1 = the alpha-walk's entry gate also refuses a phase whose density
+    //  sits outside [sat_margin, 1/sat_margin] times its own saturation
+    //  density at its entry temperature (co2_sat_state), tighter than the
+    //  bare EOS validity window (PsPhaseAPI::rho_dom_*) that a phase can
+    //  satisfy while already far from anything the branch should mean
+    //  physically.  Default off, bit-identical to today's barrier.
+    bool   sat_barrier = false;
+    double sat_margin  = 0.5;
 };
 
 // Instantaneous mechanical relaxation (Saurel-Petitpas-Berry): Newton on
@@ -112,6 +122,27 @@ inline bool ps_pressure_relax_cell(V6& U, const PsPhaseAPI& eos,
     double rho_2    = m2 / (1.0 - alpha);
     double e_1      = e1;
     double e_2      = e2;
+
+    //  PSAMR.ps_rho_sat_barrier (draft, FUTURE_WORK.md section 6.1): a
+    //  phase whose entry density has already left [sat_margin, 1/sat_margin]
+    //  times its own saturation density at its entry temperature is refused
+    //  here, before any iteration -- the bare EOS validity window above
+    //  does not catch this (a "liquid" root can sit at a vapour-range
+    //  density and still be in [rho_dom_lo, rho_dom_hi]).  One EOS query
+    //  per phase, entry-only; same cost class as the trace's own queries.
+    if (p.sat_barrier) {
+        PsPhase ph1e{}, ph2e{};
+        eos.state_from_rho_e_phase(1, rho_1, e_1, ph1e);
+        eos.state_from_rho_e_phase(2, rho_2, e_2, ph2e);
+        if (!ph1e.valid || !ph2e.valid) { if (out_reason) *out_reason = PSR_BAD_INPUT; return false; }
+        double rhoL_sat1 = 0.0, rhoV_sat1_unused = 0.0;
+        double rhoL_sat2_unused = 0.0, rhoV_sat2 = 0.0;
+        co2_sat_state(ph1e.T, rhoL_sat1, rhoV_sat1_unused);
+        co2_sat_state(ph2e.T, rhoL_sat2_unused, rhoV_sat2);
+        const bool liquid_bad = (rho_1 < p.sat_margin * rhoL_sat1) || (rho_1 > rhoL_sat1 / p.sat_margin);
+        const bool vapor_bad  = (rho_2 < p.sat_margin * rhoV_sat2) || (rho_2 > rhoV_sat2 / p.sat_margin);
+        if (liquid_bad || vapor_bad) { if (out_reason) *out_reason = PSR_BAD_INPUT; return false; }
+    }
 
 #if !defined(AMREX_USE_GPU)
     //  The trace (follow-up 21): the walk is buffered and printed at the end
@@ -607,6 +638,9 @@ struct PsX3Params {
     double h_w        = 0.5;      // MT carrier weight (ps_mt_h_weight rule)
     double srt_D      = 0.1;      // SRT geometry scale [m]
     double srt_delta  = 0.01;     // SRT receiving-phase seed
+    bool   spin_boost = false;    // PSAMR.ps_mt_spin_boost: sending-phase spinodal floor
+    bool   sat_barrier = false;   // PSAMR.ps_rho_sat_barrier: saturation-relative alpha barrier
+    double sat_margin  = 0.5;     // PSAMR.ps_rho_sat_margin
     bool   dome_gate  = true;     // the one eligibility question
     int    max_newton = 40;
     //  Band-exit policy (PSAMR.ps_coexist_action, read in PS_relax.H;
@@ -662,13 +696,16 @@ inline bool ps_x3_relax_cell(V6& U, const PsPhaseAPI& eos, double dt,
     // Jacobian entry 1) and the 2x2 Newton becomes a 1-D solve in dm.
     // The joint P-T Picard is inlined because hem cannot call PS_relaxation.
     const bool joint_pt = !(xp.theta > 0.0);
+    PsPressureRelaxParams prp{};
+    prp.sat_barrier = xp.sat_barrier;
+    prp.sat_margin  = xp.sat_margin;
     auto constrain = [&](V6& W, int* why) -> bool {
-        if (!ps_pressure_relax_cell(W, eos, PsPressureRelaxParams{}, why))
+        if (!ps_pressure_relax_cell(W, eos, prp, why))
             return false;
         if (!joint_pt) return true;
         for (int it = 0; it < 5; ++it) {
             if (!ps_iso_thermal_relax_cell(W, eos)) return false;
-            if (!ps_pressure_relax_cell(W, eos, PsPressureRelaxParams{}, why))
+            if (!ps_pressure_relax_cell(W, eos, prp, why))
                 return false;
         }
         return true;
@@ -788,9 +825,24 @@ inline bool ps_x3_relax_cell(V6& U, const PsPhaseAPI& eos, double dt,
         // latent heat from a phase that cannot be re-heated) and is not a
         // configuration.
         rT = joint_pt ? 0.0 : (s.p1.T - s.p2.T) / (xp.theta * inv);
-        const double a_geom = (s.p1.g > s.p2.g)
-                            ? (a2 + xp.srt_delta) * a1
-                            : (a1 + xp.srt_delta) * a2;
+        const bool sends1 = (s.p1.g > s.p2.g);
+        //  PSAMR.ps_mt_spin_boost (FUTURE_WORK.md §6.1, option b, draft):
+        //  a floor on the SENDING phase's own factor, srt_delta*(1-prox)^2,
+        //  prox = clamp(dPdrho/(R_specific T), 0, 1) of that phase -- 0
+        //  (today's formula exactly) away from its spinodal, growing as
+        //  (dP/drho)_T collapses toward zero there.  Default off.
+        double spin_term = 0.0;
+        if (xp.spin_boost) {
+            const double dPdrho_s = sends1 ? s.p1.dPdrho : s.p2.dPdrho;
+            const double T_s      = sends1 ? s.p1.T      : s.p2.T;
+            const double Rsp = R_u / eos.molar_mass();
+            const double prox = std::min(std::max(dPdrho_s / (Rsp * T_s), 0.0), 1.0);
+            const double f = 1.0 - prox;
+            spin_term = xp.srt_delta * f * f;
+        }
+        const double a_geom = sends1
+                            ? (a2 + xp.srt_delta) * a1 + spin_term
+                            : (a1 + xp.srt_delta) * a2 + spin_term;
         const double Sig = (32.0 / two_pi) * a_geom / xp.srt_D;
         if (!(s.p2.T > 0.0)) return false;
         rM = Sig * (m2 / a2)

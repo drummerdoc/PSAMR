@@ -23,7 +23,7 @@
 //  and captured into kernels; the classifier reads alpha_k and phase
 //  totals only, never species.  Dials (all PSAMR.*): ps_alpha_cond (2e-2),
 //  ps_alpha_birth (4e-2), ps_presence_vanish (1e-8), ps_presence_rho_deg
-//  (0.5), ps_presence_e_deg_lo/_hi (-2e6 / 2e7).
+//  (0.5), ps_presence_e_deg_lo/_hi (-2e6 / 2e7), ps_host_eos_safe (0).
 // =====================================================================
 #ifdef USE_PS_HYDRO
 
@@ -61,6 +61,15 @@ struct PsPres {
     // there is no root (follow-up 31: those writes seed the floor's rootless
     // liquids and the J5 step-1436 host).
     bool        corridor_postcheck = true;
+    // ps_host_eos_safe (0): 1 = ps_cell_state's host-phase pressure query
+    // (PS_state.H) goes through the non-aborting EOS try, flooring to
+    // P_FLOOR_PA on a no-root state instead of aborting -- found via
+    // follow-up 28's dt-collapse diagnostics to reach this same
+    // unconditional, ungated call from at least three independent sites
+    // (the dt estimator, the pressure derive used by plotfiles and regrid
+    // tagging, and the flux path), all silently tolerated on the device
+    // (its amrex::Abort is a no-op under NDEBUG) and fatal on the host.
+    bool        host_eos_safe = false;
 };
 
 //  Frozen mass-weighted mixture sound speed squared, c^2 = Y1 c1^2 + Y2 c2^2,
@@ -146,6 +155,7 @@ inline const PsPres& ps_presence_params()
         v.e_deg_lo        = ps_dial_real("ps_presence_e_deg_lo", v.e_deg_lo);
         v.e_deg_hi        = ps_dial_real("ps_presence_e_deg_hi", v.e_deg_hi);
         v.corridor_postcheck = ps_dial_int("ps_corridor_postcheck", 1) != 0;
+        v.host_eos_safe   = ps_dial_int("ps_host_eos_safe", v.host_eos_safe ? 1 : 0) != 0;
         // ps_presence_vanish is also the fold threshold and must stay > 0.
         return v;
     }();

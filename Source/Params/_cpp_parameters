@@ -208,6 +208,26 @@ init_shrink                  Real          1.0
 # the next.
 change_max                   Real          1.1
 
+# abort when a level's new timestep falls below its previous one on that
+# level by more than this ratio in a single step: evidence of a state that
+# has already gone bad (a shock arrival changes dt by a factor of 2-3, not
+# 100), not a repair of it.  0 disables the check.
+dt_collapse_ratio            Real          100.0
+
+# Safe (non-aborting) replay of the PS wave speed in the production
+# per-step hydro dt estimator (PSAMR_estdt_hydro, Source/Utils/Timestep.H):
+# 0 = the original call (ps_max_wave_speed_from_state, PS_wavespeed.H),
+# unconditional on the host phase and aborting on a no-root state (the
+# device's amrex::Abort there is a no-op under NDEBUG, FUTURE_WORK item
+# 13); 1 = the same safe, non-aborting EOS queries and minority-phase
+# reachability gate as PSAMR_locate_dt_cell, substituting an unbounded
+# wave speed for a no-root phase so the cell's dt collapses to (near)
+# zero instead of aborting the run -- the existing dt-collapse abort and
+# locator (PSAMR.dt_collapse_ratio, follow-up 28) then catch and report
+# it on the very next check, exactly as they already do for a dt that
+# collapsed for a legitimate physical reason.
+ps_dt_safe_eos                int           0
+
 #-----------------------------------------------------------------------------
 # category: parallelization
 #-----------------------------------------------------------------------------

@@ -19,7 +19,18 @@
 //  host's P floored at P_FLOOR_PA, a minority P below it substituted by
 //  the host's), plus a non-finite or non-positive c_k set to 1 m/s.
 //  Every conserved read goes through ps_finite_or so one bad cell cannot
-//  poison the whole timestep.  Dials: none (PsPres arrives by value).
+//  poison the whole timestep.  PSAMR.ps_host_eos_safe arrives already
+//  resolved in pr.host_eos_safe and, exactly as in face_from_state
+//  (PS_hllc.H), gates this function's own host/minority sound-speed
+//  dispatch: on, it reads s.host_c / s.minority_c out of the same
+//  non-aborting try ps_cell_state already ran, instead of re-querying
+//  either branch a second time at the identical (rho,e) -- this
+//  function's own unconditional EOS::REY2Cs_* calls were a sixth,
+//  shared no-root call site (the LLF fallback in ps_wp_face_core, the
+//  dt estimator's default path, Derive.cpp's sound-speed/pressure
+//  plotfile derive and both NSCBC boundary files all go through it),
+//  found still aborting under ps_host_eos_safe=1 because this shared
+//  twin had no gate of its own (follow-up 28).
 // =====================================================================
 #ifdef USE_PS_HYDRO
 
@@ -67,16 +78,24 @@ ps_phase_speeds_from_state(const Real U[NVAR], const PsPres& pr) noexcept
     // c_k on the branch the core queried for P_k, at the same (rho_k, e_k)
     // (a cache hit on the host); a phase the core did not query takes the
     // host's c as it takes the host's P, so c is continuous across the
-    // transition cells.
+    // transition cells.  PSAMR.ps_host_eos_safe: s.host_c / s.minority_c
+    // already carry this c out of the same non-aborting try ps_cell_state
+    // ran, so neither branch is queried a second time here.
     Real c1, c2;
     if (s.host_is_1) {
-        EOS::REY2Cs_liquid(s.rho1, s.e1, Y, c1);
-        if (s.queried2) { EOS::REY2Cs_vapor(s.rho2, s.e2, Y, c2); }
-        else            { c2 = c1; }
+        if (pr.host_eos_safe) { c1 = s.host_c; }
+        else                  { EOS::REY2Cs_liquid(s.rho1, s.e1, Y, c1); }
+        if (s.queried2) {
+            if (pr.host_eos_safe) { c2 = s.minority_c; }
+            else                  { EOS::REY2Cs_vapor(s.rho2, s.e2, Y, c2); }
+        } else { c2 = c1; }
     } else {
-        EOS::REY2Cs_vapor(s.rho2, s.e2, Y, c2);
-        if (s.queried1) { EOS::REY2Cs_liquid(s.rho1, s.e1, Y, c1); }
-        else            { c1 = c2; }
+        if (pr.host_eos_safe) { c2 = s.host_c; }
+        else                  { EOS::REY2Cs_vapor(s.rho2, s.e2, Y, c2); }
+        if (s.queried1) {
+            if (pr.host_eos_safe) { c1 = s.minority_c; }
+            else                  { EOS::REY2Cs_liquid(s.rho1, s.e1, Y, c1); }
+        } else { c1 = c2; }
     }
     if (!std::isfinite(c1) || c1 <= Real(0.0)) c1 = ps_const::C_MIN;
     if (!std::isfinite(c2) || c2 <= Real(0.0)) c2 = ps_const::C_MIN;

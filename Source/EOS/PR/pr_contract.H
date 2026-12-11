@@ -618,6 +618,35 @@
 #endif
   }
 
+  //  Non-aborting mixture auto-detect (rho, e) -> T: the "try" twin of
+  //  REY2T, mirroring REY2PTS_phase_try's shape for the mixture (no
+  //  branch) entry.  The non-aborting probe hem::state_from_rho_e_try
+  //  confirms a root exists before the production (possibly PRTab)
+  //  query runs, so this never reaches the abort inside co2_solve_rho_e /
+  //  prtab_state_from_rho_e.  On a no-root verdict T is the nearest
+  //  bracket-end temperature (1 K or 5000 K), for a caller content with
+  //  a clamped diagnostic value; the bool says whether it was exact.
+  //  PSAMR.ps_host_eos_safe, follow-up 28: PSAMR::computeTemp's
+  //  single-phase UTEMP inversion is this entry's first use -- a
+  //  seventh independent no-root call site, found still aborting with
+  //  the dial on because the mixture auto-detect entry had no
+  //  non-aborting twin at all until now (only the branch-locked family
+  //  did).
+  AMREX_GPU_HOST_DEVICE
+  AMREX_FORCE_INLINE
+  bool REY2T_try(amrex::Real R, amrex::Real E, amrex::Real* /*Y*/, amrex::Real& T)
+  {
+      hem::State probe{};
+      if (!hem::state_from_rho_e_try(co2_fluid(), R, E, probe)) { T = probe.T; return false; }
+#ifdef USE_PRTAB_EOS
+      const hem::State s = co2_state_from_rho_e_cached(R, E, prtab_diag::S_REY2T);
+      T = s.T;
+#else
+      T = probe.T;
+#endif
+      return true;
+  }
+
   // Branch-locked sound speed from (rho, e).  The (rho, P) entry RPY2Cs
   // below is branch-agnostic and can land on the wrong root for a
   // metastable liquid at supercritical (T, P); the PS call sites hold
