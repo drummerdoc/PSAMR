@@ -4583,6 +4583,35 @@ The face trace inside the hydro rate (\code{[FACE-TRACE]}) is host-only;
 on the device it would need a code change (a copy to the host, as the
 cell trace does).  It is not used here.
 
+\paragraph{The neighbours, read (11 December 2026).}
+\begin{enumerate}
+\item[(g)] \textbf{Refuted.}  Two neighbours already differ at the input
+      of stage 1 of substep 5691: $x-1$, cell (192,93,153), by
+      $10^{-3}$ in $\alpha_1$ ($3.2196\times10^{-5}$ against
+      $3.2164\times10^{-5}$), and $z+1$, cell (193,93,154), by
+      $3.4\times10^{-5}$ in $\rho_1$ (1261.18 against 1261.22).  Both first
+      differ at ``stage 3 combined'' of substep 5690, from inputs equal to
+      nine digits: the same pattern, one stage earlier.  Along $y$ every
+      cell agrees until the traced cell's own stage 1.  After that stage the
+      $z-1$ neighbour differs by 5.1\,\% in $m_1$, the traced cell by
+      2.2\,\% in $\alpha_1$, the rest by $10^{-5}$ or less.
+\end{enumerate}
+Reading: the jump is not one event at one cell.  It is a chain.  In
+these liquid-trace cells ($\alpha_1$ from $3\times10^{-5}$ to
+$3\times10^{-3}$, liquid density 950--1260) a hydro stage turns an input
+difference too small for the nine-digit trace into a difference of
+$10^{-3}$ to $10^{-2}$.  The $x-1$ neighbour's $\alpha_1$ differs by
+$3\times10^{-8}$ in absolute terms, and one stage later the traced cell's
+$\alpha_1$ change differs by $6\times10^{-6}$.  That is a gain of about
+200 in one stage: a switch (the order-4 reconstruction's fall-back flag,
+the positivity limiter, or a face-state branch), not smooth growth.
+Following the chain backwards with the nine-digit trace only moves the
+question one stage at a time; the first difference is a last-bit one,
+everywhere the changed kernels run.  The face trace that prints the
+fall-back flag and the edge states is host-only, and on the host the two
+binaries are bitwise, so the chain has no device-free starting point
+without a planted perturbation.
+
 % =====================================================================
 \section{Parked}
 \label{sec:parked}
