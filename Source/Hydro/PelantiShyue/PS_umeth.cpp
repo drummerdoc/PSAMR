@@ -761,6 +761,26 @@ PS_umeth(const Box& bx,
     };
     const int wp_mass_pos = ps_wp_mass_pos_cached();
 
+    // PSAMR.ps_wp_pos_cont (0): under ps_wp_mass_pos, 1 = the continuous
+    // form of the limiter (docs/PLAN_fu33_switch.pdf, follow-up 33).
+    // (a) theta = min(1, max(0, m + m_tol) / need), m_tol = alpha_vanish
+    // times the cell's mixture density (the phase mass the vanish fold
+    // removes anyway), so a cell that holds none of a phase and has a
+    // round-off outflow of it has theta 1, not 0.  (b) The donor of a
+    // face is the upwind cell of its mixture mass flux, blended linearly
+    // between the two cells' theta where that flux is below delta =
+    // alpha_vanish rho_bar dx / dt (the flux that carries the vanish mass
+    // in one step), in place of the sign of the phase's own mass flux,
+    // which is a round-off residue of either sign wherever the upwind cell
+    // holds none of the phase; the alpha factor is the smaller of the two
+    // phases'.  0 = the rule of follow-up 27, in which that residue's
+    // sign turned the face's phase-energy fluctuations on or off (the
+    // amplifier of last-bit differences found on J5).
+    static const int wp_pos_cont = []() -> int {
+        const int v = ps_dial_int("ps_wp_pos_cont", 0);
+        if (v != 0 && v != 1) { amrex::Abort("PSAMR.ps_wp_pos_cont must be 0 or 1"); }
+        return v; }();
+
     // PSAMR.ps_wp_edge_domain (1 since 8 December 2026; 0 restores the
     // earlier test): under ps_wp_order=4, 1 = an edge whose
     // present phase has a density outside the EOS domain [rho_min,
@@ -1327,6 +1347,8 @@ PS_umeth(const Box& bx,
             const amrex::Array4<const Real> fzc(fze);
 #endif
             const Real dt_pos = dt_l;
+            const int  posc_l = wp_pos_cont;
+            const Real av_pos = l_pres.alpha_vanish;
             amrex::ParallelFor(gbx, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
                 const int slots[2] = { UM1RHO1, UM2RHO2 };
                 for (int q = 0; q < 2; ++q) {
@@ -1342,6 +1364,12 @@ PS_umeth(const Box& bx,
 #endif
                     const Real need = dt_pos * out;
                     Real theta = Real(1.0);
+                    if (posc_l != 0) {
+                        //  The continuous form: the vanish mass of the cell
+                        //  is not an outflow to limit.
+                        const Real mtol = av_pos * amrex::max(uin_arr(i,j,k,URHO), Real(0.0));
+                        if (need > Real(0.0)) { theta = amrex::min(Real(1.0), amrex::max(Real(0.0), m + mtol) / need); }
+                    } else
                     if (need > Real(0.0)) { theta = (m > Real(0.0)) ? amrex::min(Real(1.0), m / need) : Real(0.0); }
                     th(i,j,k,q) = theta;
                 }
@@ -1365,6 +1393,20 @@ PS_umeth(const Box& bx,
                 const int oi = (idir == 0), oj = (idir == 1), ok = (idir == 2);
                 Real tk[2];
                 const int slots[2] = { UM1RHO1, UM2RHO2 };
+                if (posc_l != 0) {
+                    //  The continuous form: the donor is the upwind cell of the
+                    //  mixture mass flux, blended across the band |F_rho| < delta.
+                    const Real rb = Real(0.5) * (amrex::max(uin_arr(i-oi,j-oj,k-ok,URHO), Real(0.0)) + amrex::max(uin_arr(i,j,k,URHO), Real(0.0)));
+                    const Real del = av_pos * rb * dx[idir] / dt_pos;
+                    const Real fr = fe(i,j,k,URHO);
+                    for (int q = 0; q < 2; ++q) {
+                        const Real tlo = thc(i-oi,j-oj,k-ok,q), thi = thc(i,j,k,q);
+                        if      (fr >=  del && fr > Real(0.0)) { tk[q] = tlo; }
+                        else if (fr <= -del && fr < Real(0.0)) { tk[q] = thi; }
+                        else if (del > Real(0.0)) { tk[q] = Real(0.5) * (tlo + thi) + Real(0.5) * (fr / del) * (tlo - thi); }
+                        else                      { tk[q] = amrex::min(tlo, thi); }
+                    }
+                } else
                 for (int q = 0; q < 2; ++q) {
                     const Real mf = fe(i,j,k,slots[q]);
                     const Real tlo = thc(i-oi,j-oj,k-ok,q), thi = thc(i,j,k,q);
@@ -1381,8 +1423,15 @@ PS_umeth(const Box& bx,
                 const Real m1d = (fe(i,j,k,UM1RHO1) > Real(0.0)) ? uin_arr(i-oi,j-oj,k-ok,UM1RHO1) : uin_arr(i,j,k,UM1RHO1);
                 const Real m2d = (fe(i,j,k,UM2RHO2) > Real(0.0)) ? uin_arr(i-oi,j-oj,k-ok,UM2RHO2) : uin_arr(i,j,k,UM2RHO2);
                 Real ta = Real(1.0);
+                if (posc_l != 0) {
+                    //  A cell that holds none of a phase has theta 1 for it in
+                    //  the continuous form, so the test on the donor's mass
+                    //  (itself chosen by a residue's sign) is not needed.
+                    ta = amrex::min(tk[0], tk[1]);
+                } else {
                 if (m1d > Real(0.0)) ta = amrex::min(ta, tk[0]);
                 if (m2d > Real(0.0)) ta = amrex::min(ta, tk[1]);
+                }
                 w(i,j,k,0) = ta * we(i,j,k,0);    w(i,j,k,1) = ta * we(i,j,k,1);          // alpha_1 A-, A+
                 w(i,j,k,2) = tk[0] * we(i,j,k,2); w(i,j,k,3) = tk[0] * we(i,j,k,3);       // UE1 A-, A+
                 w(i,j,k,4) = tk[1] * we(i,j,k,4); w(i,j,k,5) = tk[1] * we(i,j,k,5);       // UE2 A-, A+
