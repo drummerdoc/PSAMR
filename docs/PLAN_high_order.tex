@@ -4358,6 +4358,48 @@ and the tube and J5 four-step replay on peart, old binary against new;
 bitwise is expected wherever the device was reproducible before (not the
 two-level XC2D, which was not).
 
+\paragraph{Step 1, built and read (10--11 December 2026; side branch
+\code{fu32-classifier}, baseline \code{646fdd72}, refactor
+\code{8c5a6000}; \code{fu32\_cl}).}  The uncommitted working-tree work
+(the host-safe query, the safe time step, the relaxation's saturation
+barrier and spinodal boost) turned out to be Claude's own, from an
+earlier session; by Marc's word it was committed to a side branch as the
+baseline, the refactor built on it, and the side branch deleted after
+the proof.  As built, \code{ps\_cell\_state} stays the classifier (it was
+already the one constructor; a new name would only have wrapped it).
+\code{ps\_cell\_speeds} is the one copy of the sound-speed dispatch the
+face states and the wave speeds each wrote out; \code{ps\_cell\_cmix\_safe}
+is the one copy of the non-aborting dispatch the safe time step and the
+dt locator each wrote out (\code{ps\_cell\_state} with the safe query
+forced on, and a new flag for a minority phase with no root); the time
+step forms $c_{mix}$ once per cell instead of once per direction.  Not
+done: the temperature diagnostic.  It reads the conserved values raw and
+forms its kinetic energy its own way, so routing it through the checked
+primitives would change \code{UTEMP} in its last bits; it is also the
+one site that reach-tests the host.  It goes with step 3.
+\begin{enumerate}
+\item \textbf{Holds.}  Bitwise everywhere: the reference set at
+      defaults against \code{refs/ref} (21 of 21); the reference set with
+      \code{ps\_host\_eos\_safe=1 ps\_dt\_safe\_eos=1}, old binary against
+      new (100 of 100 files); the three 2-D pipe-break decks to step 400
+      and the order-4 deck with both dials (4 times 0 of 24); J5 at step
+      1428 at defaults and with both dials (0 of 48 each).
+\item \textbf{Refuted, falsifier not reached.}  The time-step region on
+      the 2-D tube fell 22.4\,\% (0.624 to 0.484\,s, three runs each, on
+      mains power), not the 40\,\% predicted; the falsifier was 20\,\%.
+      Inferred, not measured: the second direction's EOS solves of the old
+      code were partly answered by the EOS's own cache, so they cost less
+      than a full classification.
+\item \textbf{Holds.}  No profile region grew (every other region within
+      $-0.5$ to $-2.3\,\%$); the run fell 2.2\,\% (8.77 to 8.56\,s).
+\item \textbf{Holds.}  Net $-62$ lines in \src{Source/}.
+\end{enumerate}
+The first tube timings and the two J5 runs with both dials were taken
+while the Mac slept on battery overnight; their wall times (up to 13
+hours) are void, their bitwise comparisons stand.  GPU: not run; the
+device line is a CUDA build and the tube and J5 four-step replay on
+peart.
+
 % =====================================================================
 \section{Parked}
 \label{sec:parked}
