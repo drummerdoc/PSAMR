@@ -1,0 +1,382 @@
+% =====================================================================
+%  Follow-up 33: the switch in the hydro rate that turns last-bit
+%  differences into percent-level differences in cold liquid-trace cells
+%  of the J5 three-dimensional jet.  Plans with predictions and
+%  falsifiers are written before each run; what is read is recorded
+%  after it, refuted predictions as refuted.
+%
+%  Build:  pdflatex PLAN_fu33_switch.tex   (twice)
+% =====================================================================
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=25mm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage[colorlinks=true,linkcolor=blue,urlcolor=blue]{hyperref}
+\usepackage{xcolor}
+\usepackage{url}
+\urlstyle{tt}
+\tolerance=2000
+\emergencystretch=2em
+\newcommand{\code}[1]{\texttt{\small #1}}
+\DeclareUrlCommand\src{\def\UrlFont{\color{gray}\small\ttfamily}}
+
+\title{Follow-up 33: the switch that amplifies last-bit differences\\
+       \large in the liquid-trace cells of the J5 jet}
+\author{Branch \code{fu33-switch} off \code{high-order} at \code{ba5511a1}}
+\date{11 December 2026}
+
+\begin{document}
+\maketitle
+
+\section{What is known going in}
+
+From follow-up 32 (\src{docs/PLAN_high_order.tex}).  On the device
+(peart, \code{nvcc}) the binary before step 1 (\code{54bfea10}) and the
+tip differ after one coarse step of J5 from \code{chk\_c101422}; on the
+Mac host the same pair is bitwise.  The step sizes agree to 17 digits.
+The first difference is a last-bit one, everywhere the face and
+wave-speed kernels run.  In a spot of superheated vapour cells that carry
+a cold liquid trace ($\alpha_1$ from $3\times10^{-5}$ to $3\times10^{-3}$,
+the Corridor regime, liquid density 950--1260), level 2 near
+(193,93,153), one hydro stage multiplies a difference by about 200: the
+traced cell's $\alpha_1$ comes out 2.2\,\% apart after stage 1 of level-2
+substep 5691, from inputs equal to nine digits at the cell, with two
+neighbours ($x-1$, $z+1$) differing by $10^{-3}$ and $3\times10^{-5}$.
+The relaxation and the corridor projection carry the difference
+unchanged.  Candidates named there: the order-4 reconstruction's
+fall-back flag, the positivity limiter of the phase-mass fluxes, a
+face-state branch.
+
+Constraints of this follow-up.  Runs made here are serial host runs on
+the Mac (\code{llvm}); no \code{mpirun}, no device.  The host has no
+difference between the two binaries, so the difference is planted: one
+cell's liquid mass multiplied by $(1+r)$ at the input of one stage.
+
+\section{Host diagnostics added (no change of behaviour)}
+
+All inert without their dials; host builds only where noted.
+\begin{itemize}[nosep]
+\item \code{PSAMR.ps\_trace\_prec} (9): digits printed by the cell trace
+      and the face trace.
+\item \code{PSAMR.ps\_inject\_rel} (0): with \code{ps\_inject\_cell}, the
+      cell's liquid mass is multiplied by $(1+r)$ and its liquid energy
+      left as it is, in place of the two absolute values.
+\item The face trace \code{[FACE-TRACE]} follows
+      \code{ps\_trace\_line\_dir} and \code{ps\_trace\_line\_n} (the cells
+      of the line that the box holds) and, at \code{ps\_trace\_prec} above
+      9, prints the whole primitive set of each edge, the second phase's
+      mass flux and the sixteen entries of the face store.
+\item \code{[THETA-TRACE]} (at \code{ps\_trace\_prec} above 9): the
+      positivity limiter's $\theta$ per phase at the traced cell and its
+      six face neighbours, and the unscaled liquid-mass fluxes of its
+      faces.
+\end{itemize}
+
+\section{Experiment 1: does a planted last-bit perturbation reproduce the amplification on the host?}
+
+\paragraph{Plan (written before the run).}  A serial three-dimensional
+host binary of this branch (\code{llvm}, no MPI), J5 from
+\code{chk\_c101422} (the Mac copy in \code{fu31\_c2}) with the J5
+settings, one coarse step (to 1423), the cell trace on level 2 cell
+(193,93,153) with its line along $x$ (offsets $-3$ to 3) at 17 digits,
+a plotfile at 1423.  Three runs:
+\begin{description}[nosep]
+\item[a0] no perturbation;
+\item[a1] the liquid mass of (192,93,153) times $(1+10^{-13})$ at the
+      input of stage 3 of substep 5690 (the stage at which the device
+      trace first shows that neighbour differing);
+\item[a2] the same cell times $(1+10^{-13})$ at the input of stage 1 of
+      substep 5688 (the first stage of the coarse step: twelve stages of
+      growth instead of four).
+\end{description}
+Read: the traces a1 and a2 against a0, line by line (largest relative
+difference per label, \code{tr\_rel.py}), and the plotfiles at 1423
+(\code{pf3\_diff.py}, \code{pf3\_top.py}).
+\begin{enumerate}
+\item The serial run a0 shows the same cells as the device trace: at the
+      input of stage 1 of substep 5691 the traced cell's $\alpha_1$ is
+      $2.9$--$3.0\times10^{-4}$ and the $x-1$ neighbour's
+      $3.2\times10^{-5}$.  Falsifier: a different state (the serial host
+      run is not the device run's flow there, and the cell to trace has to
+      be found again from a host pair).
+\item In a1 the perturbation grows by more than a factor 10 per stage:
+      the traced cell or a line neighbour differs from a0 by more than
+      $10^{-10}$ in some field after stage 1 of substep 5691 (two stages
+      after the injection), and by more than $10^{-7}$ at the end of the
+      step.  Falsifier: the difference stays within a factor 100 of
+      $10^{-13}$ to the end of the step; then a single planted cell does
+      not excite the amplifier and the perturbation has to be planted
+      differently (every cell, or the neighbour $z+1$).
+\item In a2 the largest relative difference at 1423 in the plotfile is
+      at least $10^{-6}$ in the liquid mass somewhere in the spot (twelve
+      stages).  Falsifier: below $10^{-9}$.
+\end{enumerate}
+
+\paragraph{Read (11 December 2026).}  Each serial run takes six minutes
+and exits 0.
+\begin{enumerate}
+\item \textbf{Holds.}  At the input of stage 1 of substep 5691 the serial
+      host run has $\alpha_1 = 2.947\times10^{-4}$ at the traced cell and
+      $3.2164\times10^{-5}$ at the $x-1$ neighbour (the device trace:
+      $3.2164\times10^{-5}$ and $3.2196\times10^{-5}$ in its two
+      binaries); liquid densities 949 to 1197 along the line.  The serial
+      host run is the device's flow in this spot.
+\item \textbf{Refuted.}  In a1 the planted $10^{-13}$ does not grow.  The
+      perturbed cell carries $10^{-14}$ (in $e_1$) to the end of the step
+      and its line neighbours $10^{-16}$: last-bit only.  No factor of 10
+      per stage, let alone 200.
+\item \textbf{Refuted.}  In a2 the largest difference in the plotfile at
+      1423 is $3\times10^{-16}$ of the range on level 2 (pressure),
+      $2\times10^{-17}$ in the liquid mass: twelve stages leave a last-bit
+      difference a last-bit difference.
+\end{enumerate}
+Reading.  The hydro rate is not a generic amplifier in these cells: a
+relative $10^{-13}$ in the liquid mass of the very neighbour that first
+differs on the device stays at round-off.  Read again with that, the
+device trace says more than ``a gain of 200 per stage'': the $x-1$
+neighbour went from agreeing to nine digits to $10^{-3}$ apart in
+\emph{one} stage, a gain above $10^{6}$.  That is a decision taken
+differently, and it needs its own trigger: some quantity that sits within
+round-off of a threshold at that stage.  A single planted cell and a
+single slot do not reach it.
+
+\section{Experiment 2: last-bit noise planted everywhere}
+
+\paragraph{The hook.}  \code{PSAMR.ps\_noise\_rel} $= r$ (0 = off; host
+builds only): every component of every cell, valid and ghost, of each
+stage's input state (the bordered copy the rate reads; the stage's own
+state is not touched) is multiplied by $(1 + r\xi)$, $\xi\in[-1,1]$ a
+fixed function of the cell index, the component, the level step, the stage
+and \code{ps\_noise\_seed}, the same in every box that holds the cell.
+This is what a second compiler's rounding does to the rate: different
+last bits everywhere, at every stage, on every level.
+
+\paragraph{Plan (written before the run).}  The serial binary, J5 one
+coarse step as in experiment 1, the same trace.  Six runs: $r=10^{-15}$
+with seeds 1 to 4, and $r=10^{-12}$ with seeds 1 and 2.  Read against a0:
+the plotfiles at 1423 and the traces.
+\begin{enumerate}
+\item At least one of the four seeds at $r=10^{-15}$ gives a largest
+      difference above $10^{-6}$ of the range on level 2 in the liquid
+      mass or the liquid energy at 1423, in the spot near (193,93,153),
+      while the mean difference stays below $10^{-10}$: the device's
+      pattern.  Falsifier: every seed stays below $10^{-9}$ of the range;
+      then last-bit noise in the stage inputs does not reach the switch,
+      and the trigger is inside a kernel (the equation-of-state solves, a
+      quantity the state noise does not move) and has to be perturbed
+      there.
+\item The runs at $10^{-12}$ show the same spot, not a thousand times
+      larger differences elsewhere (a switch gives the same jump whatever
+      the size of the push).  Falsifier: differences that scale with $r$.
+\end{enumerate}
+
+\paragraph{Read (11 December 2026).}  The six runs exit 0.
+\begin{enumerate}
+\item \textbf{Holds.}  Seed 2 at $r=10^{-15}$ gives the device's event to
+      the digits the device trace printed.  Largest difference on level 2
+      at 1423: $1.3\times10^{-4}$ of the range in the liquid mass and
+      $2.0\times10^{-4}$ in the liquid energy (the device pair:
+      $2.0\times10^{-4}$), at (193,93,153), means $10^{-10}$.  In the
+      trace the $x-1$ neighbour first differs at ``stage 3 combined'' of
+      substep 5690, $\alpha_1 = 3.21640623\times10^{-5}$ against
+      $3.21962715\times10^{-5}$ (the device: $3.2164$ against $3.2196$),
+      and the traced cell after stage 1 of 5691 is $2.970\times10^{-4}$
+      against $2.906\times10^{-4}$ (the device: the same two numbers).
+      The other seeds leave the spot alone and move other cells: near
+      (192,171,115) ($\alpha_1$, $6.7\times10^{-6}$ of the range, every
+      seed), (284,196,115) (pressure, $2.2\times10^{-4}$), (224,95,65),
+      (168,105,186).  The jet has several such places; which one a given
+      rounding trips is chance.
+\item \textbf{Holds.}  At $r=10^{-12}$ the differences are the same
+      size in the same places, not a thousand times larger.
+\end{enumerate}
+What flipped at the traced cell (the face trace of a0 against seed 2).
+At stage 1 of 5691 the cell's reconstruction along $z$ has its low edge at
+$\alpha_1 = 1.0328\times10^{-8}$ in a0, against the admissibility
+threshold $\alpha_{\rm vanish} = 10^{-8}$ (\src{PS_recon.H},
+\code{cell\_edges}, the lambda \code{admissible}: a present phase's edge
+needs \code{v[IA1] > pr.alpha\_vanish}).  The cell average is
+$2.947\times10^{-4}$, the high edge $7.72\times10^{-4}$; the low edge is
+small because the $z-1$ neighbour holds $10^{-7}$.  In a0 the edge passes
+and the cell keeps its order-4 edges (flag 0); in the seed-2 run it fails
+and the cell takes its raw averages at both edges, every primitive (flag
+1): the high edge's $\alpha_1$ drops from $7.72\times10^{-4}$ to
+$2.947\times10^{-4}$.  Along the same line in a0 the flag of this cell in
+$z$ reads 1, 0, 1, \ldots, 0, 0, 0, 1, 1 over the twelve stages as the low
+edge rides through the threshold ($3.6\times10^{-7}$,
+$1.7\times10^{-7}$, $1.03\times10^{-8}$, then below).  The test is
+all-or-nothing: an edge a hair under the threshold costs the cell its
+whole reconstruction in that direction.
+
+Not yet explained: the first link.  At stage 3 of 5690 the $x-1$
+neighbour's four $z$ edges differ between the runs by 0.4 to 1.5\,\% with
+no flag flipped at that cell, so its $z$ neighbours already differed, or a
+flag flipped in a cell the $x$ line does not show.
+
+\section{Experiment 3: the first cell and stage at which the two runs part}
+
+\paragraph{The instrument.}  \code{PSAMR.ps\_stage\_dump} $=$ a
+directory (host builds; off when absent): every stage of every level
+writes per cell the fall-back flag of each direction, the smaller of the
+positivity limiter's two $\theta$, and $\alpha_1$, the liquid mass and the
+liquid energy of the state the stage made.
+
+\paragraph{Plan (written before the run).}  Three serial runs of the one
+coarse step with the dump: no noise (b0), seed 2 and seed 1 at
+$r=10^{-15}$; the cell trace on (192,93,153) with its line along $z$.
+Read: stage by stage in time order over the three levels, the cells whose
+flags differ between b0 and a noisy run and the largest relative
+difference of the liquid mass.
+\begin{enumerate}
+\item The first stage at which any cell's liquid mass differs by more
+      than $10^{-9}$ relative (among cells with $\alpha_1 > 10^{-8}$) has,
+      in the same stage, a cell within two cells of it whose fall-back flag
+      differs between the runs; before that stage no flag differs and no
+      difference exceeds $10^{-12}$.  Falsifier: a difference above
+      $10^{-9}$ with no flag flip near it (then the amplifier is another
+      branch: the limiter's $\theta$, or one the dump does not record).
+\item Each of the differing flags of that first stage belongs to a cell
+      whose reconstructed edge $\alpha_1$ (or $1-\alpha_1$) is within
+      $10^{-12}$ of $\alpha_{\rm vanish}$ or of zero in b0.  Read from a
+      follow-on trace of that cell if the dump does not show it.
+\item Seed 1's events ((192,171,115), (284,196,115)) start the same way,
+      with a flag flip.  Falsifier: no flag flip at their first stage.
+\end{enumerate}
+
+\paragraph{Read (11 December 2026).}  (The first attempt aborted in the
+instrument itself, a nested box iterator; fixed and rerun.  b0 is bitwise
+a0 on level 2: the instrument reads only.)
+\begin{enumerate}
+\item \textbf{Refuted, and the refutation is the finding.}  The runs part
+      at the very first stage of the coarse step, not at 5690, and not
+      through a fall-back flag.  After stage 1 of level-2 substep 5688 no
+      liquid mass differs by more than $2\times10^{-13}$ and no flag
+      differs, but about thirty liquid-trace cells already differ in their
+      liquid energy by $10^{-6}$ to $10^{-4}$ relative, and three of them
+      in $\alpha_1$ by $2.5\times10^{-3}$ to $1.2\times10^{-2}$.  Four
+      cells have the positivity limiter's $\theta$ of the liquid at 0 in
+      one run and 1 in the other.  One stage later 38 cells differ in
+      liquid mass (up to $1.1\times10^{-4}$), 140 after stage 3, 1079 by
+      stage 1 of 5691; the first flag flip of the whole step is the traced
+      cell's at stage 1 of 5691, a late link.
+\item \textbf{Refuted} with it: the first event is not an edge near
+      $\alpha_{\rm vanish}$.
+\item \textbf{Not read}: superseded by item 1.
+\end{enumerate}
+
+\paragraph{The switch, traced.}  Two more pairs of runs (no noise, seed
+2) with the trace on cells whose $\theta$ flipped.  Cell (154,111,173) at
+the input of stage 1 of 5688 holds no liquid at all ($\alpha_1 = 0$,
+$m_1 = 0$).  Liquid enters it through four faces (unscaled liquid-mass
+fluxes 0.346, 0.086, 0.124, 1.18\,kg/m$^2$s).  Its other two faces carry
+round-off:
+\begin{center}\small
+\begin{tabular}{lcc}
+\toprule
+ & no noise & seed 2 \\
+\midrule
+$F_{m_1}$, low $z$ face & $-5.3\times10^{-15}$ (out) & $+2.3\times10^{-14}$ (in) \\
+$F_{m_1}$, high $x$ face & 0 & $-3.1\times10^{-15}$ (in) \\
+$\theta_1$ of the cell & 0 & 1 \\
+low $z$ face, $\mathcal{A}^-$ of the liquid energy & 0 & $-4\,859\,239.46$ \\
+low $z$ face, stored liquid-energy flux, left side & 0 & $4\,831\,500.08$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+The low $z$ face is shared with (154,111,172), a liquid-trace cell
+($\alpha_1 = 1.5\times10^{-3}$).  The mixture flows across it in $-z$
+($F_\rho = -431.9$), from the empty cell into the liquid cell, so the
+liquid mass flux there is zero exactly and $\pm10^{-14}$ in floating
+point (the symmetrised flux $\tfrac12[(F_L+\mathcal{A}^-)+(F_R-\mathcal{A}^+)]$
+leaves a residue of the liquid side's own terms).  The sign of that
+residue decides two things in the limiter (\src{PS_umeth.cpp}, the
+branch \code{pos\_l}, follow-up 27):
+\begin{enumerate}[nosep]
+\item $\theta$ of the empty cell:
+      \code{if (need > 0) theta = (m > 0) ? min(1, m/need) : 0}.  With
+      $m = 0$, an outflow of $10^{-15}$ gives $\theta = 0$, none gives 1.
+\item the donor of the face:
+      \code{tk[q] = (mf > 0) ? tlo : ((mf < 0) ? thi : min(tlo, thi))}.
+\end{enumerate}
+The face's liquid-energy fluctuations and its stored liquid-energy fluxes
+(and, through \code{ta}, the $\alpha_1$ fluctuations) are multiplied by
+that factor.  They are not small where the mass flux is zero: they carry
+the pressure work on the liquid next door.  So a residue of $10^{-14}$
+turns a term of $5\times10^{6}$ on or off in the neighbouring liquid
+cell.  The same pattern at (162,77,174)/(162,78,174): two empty cells,
+$\theta_1$ 1 and 0 without noise, 0 and 1 with it, face residues of
+$10^{-15}$ of either sign.
+
+This is the amplifier of last-bit differences.  Its first output is
+$10^{-5}$ in a liquid energy or $10^{-2}$ in an $\alpha_1$; the rest of
+the step's growth (to 5\,\% at (193,93,152)) passes through the ordinary
+sensitivity of these cells and, late, the all-or-nothing edge test of
+experiment 2, which is a second, coarser switch (it needs a difference
+of $10^{-6}$ of the cell's $\alpha_1$ to trip, not a last bit).
+
+\section{The remedy}
+
+\paragraph{Design.}  A new dial, \code{PSAMR.ps\_wp\_pos\_cont} (0; 1 =
+on), changes two lines of the limiter and nothing else.
+\begin{enumerate}
+\item $\theta$ with a floor on what counts as an outflow.
+      $\theta_k = \min\bigl(1, \max(0, m_k + m_{\rm tol})/\text{need}_k\bigr)$,
+      $m_{\rm tol} = \alpha_{\rm vanish}\,\rho$ with $\rho$ the cell's
+      mixture density: the phase mass the vanish fold removes anyway
+      ($4\times10^{-7}$\,kg/m$^3$ in these cells; no new constant).  This
+      is continuous in $(m_k, \text{need}_k)$ everywhere, the corner
+      $(0,0)$ included: an empty cell with a round-off outflow has
+      $\theta = 1$.  The cost: a phase may be overdrawn by at most
+      $m_{\rm tol}$ in a stage, which the fold then removes.
+\item The donor from the mixture mass flux of the face, with a band.
+      $s = \mathrm{clamp}(F_\rho/\delta, -1, 1)$,
+      $\delta = \alpha_{\rm vanish}\,\bar\rho\,\Delta x/\Delta t$ (the flux
+      that carries the vanish mass in one step; $\bar\rho$ the mean of the
+      two cells' mixture densities), and
+      $t_k = \tfrac12(\theta^{\rm lo}_k + \theta^{\rm hi}_k)
+             + \tfrac12 s\,(\theta^{\rm lo}_k - \theta^{\rm hi}_k)$,
+      exactly $\theta^{\rm lo}_k$ at $s = 1$ and $\theta^{\rm hi}_k$ at
+      $s = -1$; the $\alpha_1$ factor is $\min(t_1, t_2)$.  Where a phase
+      mass flux is not a residue its sign is the mixture flux's (both are
+      the contact speed times a positive mass), so outside the band the
+      donor is the one the present rule picks; at a face whose upwind cell
+      holds none of the phase the donor is now that upwind cell (the
+      present rule's own intent, its comment on the presence fronts),
+      whatever the residue's sign.  $t_k$ is continuous in the fluxes and
+      in both $\theta$.
+\end{enumerate}
+At dial 0 the old expressions are evaluated, the same operations in the
+same order.
+
+\paragraph{GPU implications.}  Device code only: two captured scalars,
+one more read of the mixture density per cell and three per face, no new
+store, no host construct, no branch on data that the present kernels do
+not already have.  The device needs its own run (below).
+
+\section{Experiment 4: the remedy against the noise}
+
+\paragraph{Plan (written before the run).}  The serial binary with the
+remedy.  (i) Dial 0, no noise, with the stage dump: bitwise a0 at 1423.
+(ii) Dial 1: no noise (e0), and $r=10^{-15}$ with seeds 1 to 4 (e1 to
+e4), each with the stage dump; plotfiles at 1423 against e0 and the dumps
+stage by stage.
+\begin{enumerate}
+\item Dial 0 is bitwise a0 (all three levels).  Falsifier: any
+      \code{Cell\_D} file differs.
+\item At dial 1, after stage 1 of 5688, no cell differs between e0 and
+      any seed by more than $10^{-11}$ relative in the liquid mass, the
+      liquid energy or $\alpha_1$ (the old rule: $10^{-4}$, $10^{-4}$,
+      $10^{-2}$).  Falsifier: a difference above $10^{-9}$ in that stage.
+\item At dial 1, at 1423, the largest difference on level 2 between e0
+      and every seed is below $10^{-10}$ of the range in every variable
+      (the old rule: $10^{-6}$ to $2\times10^{-4}$).  Falsifier: a seed
+      above $10^{-8}$; then a second last-bit switch exists and the dumps
+      say where it first acts.
+\item e0 against a0 (the remedy's own effect on J5 in one step): the
+      largest difference is of the size of the old rule's noise
+      sensitivity, $10^{-4}$ of the range or less, in liquid-trace cells;
+      the means below $10^{-8}$.  Read, with a loose prediction.
+\end{enumerate}
+
+\end{document}
