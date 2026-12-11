@@ -4461,6 +4461,48 @@ round-off growth would give, which would point to a changed decision, a
 branch taken differently, rather than changed rounding); or no difference
 at 1423, which would put the first difference in a later step.
 
+\paragraph{The size of the difference, read (11 December 2026).}  Both
+predictions refuted; the first falsifier reached.
+\begin{enumerate}
+\item[(a)] \textbf{Refuted.}  At 1426 the largest difference, as a
+      fraction of the level's range, is up to $2.8\times10^{-6}$ on level 0
+      ($\rho E$), $5.5\times10^{-5}$ on level 1 and $5.3\times10^{-4}$ on
+      level 2 ($\rho E$; $3.0\times10^{-4}$ in pressure).  The mean
+      difference is $10^{-12}$ to $10^{-9}$ of the range: the difference is
+      in a small spot, not spread over the field.  The spot is the same
+      place on every level: level 0 near (48,23,38), level 1 near
+      (96--97,46,76), level 2 near (193--194,93,151--153).
+\item[(b)] \textbf{Refuted.}  The binaries already differ after one
+      coarse step (1423), by up to $2.0\times10^{-4}$ of the range on level
+      2 ($\alpha_1\rho_1 E_1$), in the same spot, with mean differences of
+      $10^{-13}$ to $10^{-10}$.  The printed time and step size agree to all
+      ten digits at every step to 1426.
+\end{enumerate}
+Reading: one coarse step turns the change into a jump of $10^{-4}$ of the
+range in a few cells.  Rounding alone does not grow that fast; some
+decision in those cells (a category, a floor, a projection, a limiter
+branch) goes one way in one binary and the other way in the other.  The
+step-1 code itself is the same arithmetic on the host (bitwise on the
+Mac, 0 of 48).  Read again for this: the face states and the wave speeds
+make the same calls in the same order as before; the default time step
+does not.  It used to call \code{ps\_max\_wave\_speed\_from\_state} once
+per direction; it now forms the mixture speed once per cell and adds
+$|u_d|$ per direction.  \code{nvcc} may compile that differently in the
+last bit where \code{clang} does not.
+
+\emph{Next, planned:} rerun both binaries to 1423 writing a checkpoint,
+whose header holds the time and each level's step size to 17 digits; and
+list the most-changed cells with both binaries' states.
+\begin{enumerate}
+\item[(c)] The step sizes differ between the two checkpoint headers (in
+      the last digits).  Falsifier: identical headers, which puts the
+      first difference inside the hydro step, not in the time step.
+\item[(d)] Each rerun is bitwise with the same binary's earlier run to
+      1423.  Falsifier: a difference, which would withdraw the device
+      reproducibility read above.
+\end{enumerate}
+The cell states are read without a prediction, to name the decision.
+
 % =====================================================================
 \section{Parked}
 \label{sec:parked}
