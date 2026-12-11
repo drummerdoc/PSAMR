@@ -83,6 +83,9 @@ struct PsCellState {
                                    // solvers and can disagree even when the probe
                                    // passed (follow-up 28).  Valid iff queried_k is
                                    // true for the minority phase; unset otherwise.
+    bool        minority_no_root; // PSAMR.ps_host_eos_safe: the minority phase passed
+                                   // the checked promotion but its try then had no
+                                   // root (P and c took the host's / C_MIN)
     bool        p1_substituted, p2_substituted;   // minority P replaced by the host's
     amrex::Real P_mix;            // alpha1 P1 + alpha2 P2
 };
@@ -171,6 +174,7 @@ ps_cell_state(const amrex::Real U[NVAR], const PsPres& pr) noexcept
     s.p1_substituted = false;
     s.p2_substituted = false;
     s.host_no_root = false;
+    s.minority_no_root = false;
     if (s.host_is_1) {
         s.queried1 = true;
         if (pr.host_eos_safe) {
@@ -209,7 +213,7 @@ ps_cell_state(const amrex::Real U[NVAR], const PsPres& pr) noexcept
                 // it replaces.
                 Real T2, S2;
                 if (!EOS::REY2PTSc_phase_try(s.rho2, s.e2, Y, hem::Phase3::Vapor, s.P2, T2, S2, s.minority_c)) {
-                    s.P2 = s.P1; s.minority_c = ps_const::C_MIN;
+                    s.P2 = s.P1; s.minority_c = ps_const::C_MIN; s.minority_no_root = true;
                 }
             } else {
                 EOS::REY2P_vapor(s.rho2, s.e2, Y, s.P2);
@@ -234,7 +238,7 @@ ps_cell_state(const amrex::Real U[NVAR], const PsPres& pr) noexcept
             if (pr.host_eos_safe) {
                 Real T1, S1;
                 if (!EOS::REY2PTSc_phase_try(s.rho1, s.e1, Y, hem::Phase3::Liquid, s.P1, T1, S1, s.minority_c)) {
-                    s.P1 = s.P2; s.minority_c = ps_const::C_MIN;
+                    s.P1 = s.P2; s.minority_c = ps_const::C_MIN; s.minority_no_root = true;
                 }
             } else {
                 EOS::REY2P_liquid(s.rho1, s.e1, Y, s.P1);
@@ -244,6 +248,81 @@ ps_cell_state(const amrex::Real U[NVAR], const PsPres& pr) noexcept
     }
     s.P_mix = s.alpha1 * s.P1 + s.alpha2 * s.P2;
     return s;
+}
+
+//  ps_cell_speeds: the per-phase sound speeds of a cell state, on the
+//  phases ps_cell_state queried, by the same dispatch (follow-up 32: the
+//  one copy of what face_from_state and ps_phase_speeds_from_state each
+//  wrote out).  A phase the core did not query takes the host's c, as it
+//  takes the host's P.  Under PSAMR.ps_host_eos_safe the c of each queried
+//  phase comes out of the try that set its P (host_c, minority_c); at 0 it
+//  is the branch's REY2Cs entry at the same (rho_k, e_k).  Both c_k are
+//  floored to C_MIN on a non-finite or non-positive return.
+AMREX_GPU_HOST_DEVICE
+AMREX_FORCE_INLINE
+void
+ps_cell_speeds(const PsCellState& s, const PsPres& pr,
+               amrex::Real& c1, amrex::Real& c2) noexcept
+{
+    using amrex::Real;
+    Real Y[NUM_SPECIES];
+    ps_pure_species(Y);
+    if (s.host_is_1) {
+        if (pr.host_eos_safe) { c1 = s.host_c; }
+        else                  { EOS::REY2Cs_liquid(s.rho1, s.e1, Y, c1); }
+        if (s.queried2) {
+            if (pr.host_eos_safe) { c2 = s.minority_c; }
+            else                  { EOS::REY2Cs_vapor(s.rho2, s.e2, Y, c2); }
+        } else { c2 = c1; }
+    } else {
+        if (pr.host_eos_safe) { c2 = s.host_c; }
+        else                  { EOS::REY2Cs_vapor(s.rho2, s.e2, Y, c2); }
+        if (s.queried1) {
+            if (pr.host_eos_safe) { c1 = s.minority_c; }
+            else                  { EOS::REY2Cs_liquid(s.rho1, s.e1, Y, c1); }
+        } else { c1 = c2; }
+    }
+    if (!std::isfinite(c1) || c1 <= Real(0.0)) c1 = ps_const::C_MIN;
+    if (!std::isfinite(c2) || c2 <= Real(0.0)) c2 = ps_const::C_MIN;
+}
+
+//  ps_cell_cmix_safe: the frozen mixture sound speed of a cell through the
+//  non-aborting tries only (ps_cell_state with host_eos_safe forced on),
+//  for the time step under PSAMR.ps_dt_safe_eos and the dt-collapse
+//  locator.  Returns false when the host, or a minority phase that passed
+//  the checked promotion, has no root; then rho_nr, e_nr and liquid_nr name
+//  that phase's state (the host first) and cmix is not set.  The c_k are
+//  the tries' own, unfloored.  Follow-up 32: the one copy of the dispatch
+//  ps_safe_frozen_cmix_from_state and PSAMR_locate_dt_cell each wrote out.
+AMREX_GPU_HOST_DEVICE
+AMREX_FORCE_INLINE
+bool
+ps_cell_cmix_safe(const amrex::Real U[NVAR], const PsPres& pr, PsCellState& s,
+                  amrex::Real& cmix, amrex::Real& rho_nr, amrex::Real& e_nr,
+                  bool& liquid_nr) noexcept
+{
+    using amrex::Real;
+    PsPres prs = pr;
+    prs.host_eos_safe = true;
+    s = ps_cell_state(U, prs);
+    if (s.host_no_root || s.minority_no_root) {
+        const bool host_side = s.host_no_root;
+        const bool one = host_side ? s.host_is_1 : !s.host_is_1;   // the failing phase is slot 1
+        rho_nr = one ? s.rho1 : s.rho2;
+        e_nr   = one ? s.e1   : s.e2;
+        liquid_nr = one;
+        return false;
+    }
+    const bool qm = s.host_is_1 ? s.queried2 : s.queried1;
+    const Real c_h = s.host_c;
+    const Real c_m = qm ? s.minority_c : c_h;   // minority default: mirrors the host's c
+    const Real c1 = s.host_is_1 ? c_h : c_m;
+    const Real c2 = s.host_is_1 ? c_m : c_h;
+    const Real Y1 = s.m1 / s.rho;
+    const Real Y2 = Real(1.0) - Y1;
+    const Real c2mix = ps_cmix2(Y1, Y2, c1, c2);
+    cmix = (c2mix > Real(0.0)) ? std::sqrt(c2mix) : amrex::max(c1, c2);
+    return true;
 }
 
 #endif  // USE_PS_HYDRO

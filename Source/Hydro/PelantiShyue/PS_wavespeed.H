@@ -73,32 +73,11 @@ ps_phase_speeds_from_state(const Real U[NVAR], const PsPres& pr) noexcept
     PsPhaseSpeeds o;
     const PsCellState s = ps_cell_state(U, pr);
 
-    Real Y[NUM_SPECIES];
-    ps_pure_species(Y);
-    // c_k on the branch the core queried for P_k, at the same (rho_k, e_k)
-    // (a cache hit on the host); a phase the core did not query takes the
-    // host's c as it takes the host's P, so c is continuous across the
-    // transition cells.  PSAMR.ps_host_eos_safe: s.host_c / s.minority_c
-    // already carry this c out of the same non-aborting try ps_cell_state
-    // ran, so neither branch is queried a second time here.
+    // c_k by the core's own dispatch (ps_cell_speeds, PS_state.H; follow-up
+    // 32): on the branch the core queried for P_k, at the same (rho_k, e_k);
+    // a phase it did not query takes the host's c; floored to C_MIN.
     Real c1, c2;
-    if (s.host_is_1) {
-        if (pr.host_eos_safe) { c1 = s.host_c; }
-        else                  { EOS::REY2Cs_liquid(s.rho1, s.e1, Y, c1); }
-        if (s.queried2) {
-            if (pr.host_eos_safe) { c2 = s.minority_c; }
-            else                  { EOS::REY2Cs_vapor(s.rho2, s.e2, Y, c2); }
-        } else { c2 = c1; }
-    } else {
-        if (pr.host_eos_safe) { c2 = s.host_c; }
-        else                  { EOS::REY2Cs_vapor(s.rho2, s.e2, Y, c2); }
-        if (s.queried1) {
-            if (pr.host_eos_safe) { c1 = s.minority_c; }
-            else                  { EOS::REY2Cs_liquid(s.rho1, s.e1, Y, c1); }
-        } else { c1 = c2; }
-    }
-    if (!std::isfinite(c1) || c1 <= Real(0.0)) c1 = ps_const::C_MIN;
-    if (!std::isfinite(c2) || c2 <= Real(0.0)) c2 = ps_const::C_MIN;
+    ps_cell_speeds(s, pr, c1, c2);
 
     o.rho = s.rho;  o.ux = s.ux;  o.uy = s.uy;  o.uz = s.uz;
     o.rho1 = s.rho1;  o.rho2 = s.rho2;  o.e1 = s.e1;  o.e2 = s.e2;

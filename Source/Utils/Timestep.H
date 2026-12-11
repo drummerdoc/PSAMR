@@ -34,57 +34,20 @@
 constexpr amrex::Real PSAMR_SAFE_DT_NOROOT_SPEED = amrex::Real(1.0e30);
 
 //  Safe (non-aborting), GPU-capable twin of ps_frozen_cmix_from_state
-//  (PS_wavespeed.H): the same host-phase query and checked-promotion
-//  minority-phase gate as PSAMR_locate_dt_cell's own replay below, through
-//  EOS::REY2PTSc_phase_try, so it can never trigger the abort it exists to
-//  avoid.  Direction-independent (only |u_dir| varies by direction; the
-//  caller adds that), unlike ps_max_wave_speed_from_state, which redoes
-//  the whole EOS solve per direction for the same cell.
+//  (PS_wavespeed.H): ps_cell_cmix_safe (PS_state.H), the dispatch of
+//  ps_cell_state through EOS::REY2PTSc_phase_try only, shared with
+//  PSAMR_locate_dt_cell below, so it can never trigger the abort it exists
+//  to avoid.  Direction-independent; the caller adds |u_dir|.
 AMREX_GPU_HOST_DEVICE
 AMREX_FORCE_INLINE
 amrex::Real
 ps_safe_frozen_cmix_from_state(const amrex::Real U[NVAR], const PsPres& pr) noexcept
 {
-  PsCellState cps{};
-  ps_cell_prims(U, pr, cps);
-  amrex::Real Yq[NUM_SPECIES];
-  ps_pure_species(Yq);
-
-  const bool host_is_1 = (cps.alpha1 >= cps.alpha2);
-  const amrex::Real rho_h = host_is_1 ? cps.rho1 : cps.rho2;
-  const amrex::Real e_h   = host_is_1 ? cps.e1   : cps.e2;
-  const hem::Phase3 phase_h =
-      host_is_1 ? hem::Phase3::Liquid : hem::Phase3::Vapor;
-
-  amrex::Real Ph, Th, Sh, c_h;
-  if (!EOS::REY2PTSc_phase_try(rho_h, e_h, Yq, phase_h, Ph, Th, Sh, c_h)) {
-    return PSAMR_SAFE_DT_NOROOT_SPEED;
-  }
-
-  amrex::Real c_m = c_h;   // minority default: mirrors the host's c
-  const bool exists_m = host_is_1 ? cps.exists2 : cps.exists1;
-  if (exists_m) {
-    const amrex::Real rho_m = host_is_1 ? cps.rho2 : cps.rho1;
-    const amrex::Real e_m   = host_is_1 ? cps.e2   : cps.e1;
-    const PsRegime rg_m     = host_is_1 ? cps.rg2  : cps.rg1;
-    const bool want_liquid_m = !host_is_1;
-    const hem::Phase3 phase_m =
-        want_liquid_m ? hem::Phase3::Liquid : hem::Phase3::Vapor;
-    if (ps_regime_reach(rg_m, rho_m, e_m, want_liquid_m, pr)
-        == PsRegime::Independent) {
-      amrex::Real Pm, Tm, Sm;
-      if (!EOS::REY2PTSc_phase_try(rho_m, e_m, Yq, phase_m, Pm, Tm, Sm, c_m)) {
-        return PSAMR_SAFE_DT_NOROOT_SPEED;
-      }
-    }
-  }
-
-  const amrex::Real c1 = host_is_1 ? c_h : c_m;
-  const amrex::Real c2 = host_is_1 ? c_m : c_h;
-  const amrex::Real Y1 = cps.m1 / cps.rho;
-  const amrex::Real Y2 = amrex::Real(1.0) - Y1;
-  const amrex::Real c2mix = ps_cmix2(Y1, Y2, c1, c2);
-  return (c2mix > amrex::Real(0.0)) ? std::sqrt(c2mix) : amrex::max(c1, c2);
+  PsCellState cps;
+  amrex::Real cmix, rho_nr, e_nr;
+  bool liq_nr;
+  return ps_cell_cmix_safe(U, pr, cps, cmix, rho_nr, e_nr, liq_nr) ? cmix
+                                                                  : PSAMR_SAFE_DT_NOROOT_SPEED;
 }
 #endif
 
@@ -121,29 +84,22 @@ PSAMR_estdt_hydro(
       if (l_ps_hydro != 0) {
         amrex::Real U[NVAR];
         for (int n = 0; n < NVAR; ++n) U[n] = u(i, j, k, n);
-        if (l_ps_dt_safe != 0) {
-          //  PSAMR.ps_dt_safe_eos = 1: the same safe, non-aborting replay
-          //  PSAMR_locate_dt_cell already uses, computed once per cell (not
-          //  once per direction, since cmix does not depend on direction).
-          const amrex::Real cmix = ps_safe_frozen_cmix_from_state(U, pr);
-          const amrex::Real rho  = amrex::max(ps_finite_or(U[URHO], amrex::Real(1.0)),
-                                               amrex::Real(ps_const::RHO_MIX_MIN));
-          const amrex::Real inv_r = amrex::Real(1.0) / rho;
-          AMREX_D_TERM(
-            { const amrex::Real lam = std::abs(ps_finite_or(U[UMX], amrex::Real(0.0)) * inv_r) + cmix;
-              if (lam > 0.0) dt = std::min(dt, dx / lam); },
-            { const amrex::Real lam = std::abs(ps_finite_or(U[UMY], amrex::Real(0.0)) * inv_r) + cmix;
-              if (lam > 0.0) dt = std::min(dt, dy / lam); },
-            { const amrex::Real lam = std::abs(ps_finite_or(U[UMZ], amrex::Real(0.0)) * inv_r) + cmix;
-              if (lam > 0.0) dt = std::min(dt, dz / lam); });
-          return;
-        }
+        //  The cell's frozen c_mix once, not once per direction (follow-up 32;
+        //  ps_max_wave_speed_from_state(d, U) is |u_d| + this same value).
+        //  PSAMR.ps_dt_safe_eos = 1: through the non-aborting tries only, the
+        //  same as PSAMR_locate_dt_cell; a cell with no root gets the speed
+        //  PSAMR_SAFE_DT_NOROOT_SPEED.
+        const amrex::Real cmix = (l_ps_dt_safe != 0) ? ps_safe_frozen_cmix_from_state(U, pr)
+                                                     : ps_frozen_cmix_from_state(U, pr);
+        const amrex::Real rho  = amrex::max(ps_finite_or(U[URHO], amrex::Real(1.0)),
+                                             amrex::Real(ps_const::RHO_MIX_MIN));
+        const amrex::Real inv_r = amrex::Real(1.0) / rho;
         AMREX_D_TERM(
-          { const amrex::Real lam = ps_max_wave_speed_from_state(0, U, pr);
+          { const amrex::Real lam = std::abs(ps_finite_or(U[UMX], amrex::Real(0.0)) * inv_r) + cmix;
             if (lam > 0.0) dt = std::min(dt, dx / lam); },
-          { const amrex::Real lam = ps_max_wave_speed_from_state(1, U, pr);
+          { const amrex::Real lam = std::abs(ps_finite_or(U[UMY], amrex::Real(0.0)) * inv_r) + cmix;
             if (lam > 0.0) dt = std::min(dt, dy / lam); },
-          { const amrex::Real lam = ps_max_wave_speed_from_state(2, U, pr);
+          { const amrex::Real lam = std::abs(ps_finite_or(U[UMZ], amrex::Real(0.0)) * inv_r) + cmix;
             if (lam > 0.0) dt = std::min(dt, dz / lam); });
         return;   // lambda body: skips the single-fluid path for this cell
       }
@@ -256,53 +212,15 @@ PSAMR_locate_dt_cell(
         //  minority gate -- so this function can never trigger the abort
         //  it exists to explain.  A false here IS the finding: report the
         //  cell and move on rather than crash inside the diagnostic.
-        PsCellState cps{};
-        ps_cell_prims(U, pr, cps);
-        amrex::Real Yq[NUM_SPECIES];
-        ps_pure_species(Yq);
-
-        const bool host_is_1 = (cps.alpha1 >= cps.alpha2);
-        const amrex::Real rho_h = host_is_1 ? cps.rho1 : cps.rho2;
-        const amrex::Real e_h   = host_is_1 ? cps.e1   : cps.e2;
-        const hem::Phase3 phase_h =
-            host_is_1 ? hem::Phase3::Liquid : hem::Phase3::Vapor;
-
-        amrex::Real Ph, Th, Sh, c_h;
-        if (!EOS::REY2PTSc_phase_try(rho_h, e_h, Yq, phase_h, Ph, Th, Sh, c_h)) {
+        PsCellState cps;
+        amrex::Real cmix, rho_nr, e_nr;
+        bool liq_nr;
+        if (!ps_cell_cmix_safe(U, pr, cps, cmix, rho_nr, e_nr, liq_nr)) {
           best.no_root = true;
           best.nr_i = i; best.nr_j = j; best.nr_k = k;
-          best.nr_rho = rho_h; best.nr_e = e_h; best.nr_is_liquid = host_is_1;
+          best.nr_rho = rho_nr; best.nr_e = e_nr; best.nr_is_liquid = liq_nr;
           return;
         }
-
-        amrex::Real c_m = c_h;   // minority default: mirrors the host's c
-        const bool exists_m = host_is_1 ? cps.exists2 : cps.exists1;
-        if (exists_m) {
-          const amrex::Real rho_m = host_is_1 ? cps.rho2 : cps.rho1;
-          const amrex::Real e_m   = host_is_1 ? cps.e2   : cps.e1;
-          const PsRegime rg_m     = host_is_1 ? cps.rg2  : cps.rg1;
-          const bool want_liquid_m = !host_is_1;
-          const hem::Phase3 phase_m =
-              want_liquid_m ? hem::Phase3::Liquid : hem::Phase3::Vapor;
-          if (ps_regime_reach(rg_m, rho_m, e_m, want_liquid_m, pr)
-              == PsRegime::Independent) {
-            amrex::Real Pm, Tm, Sm;
-            if (!EOS::REY2PTSc_phase_try(rho_m, e_m, Yq, phase_m, Pm, Tm, Sm, c_m)) {
-              best.no_root = true;
-              best.nr_i = i; best.nr_j = j; best.nr_k = k;
-              best.nr_rho = rho_m; best.nr_e = e_m; best.nr_is_liquid = want_liquid_m;
-              return;
-            }
-          }
-        }
-
-        const amrex::Real c1 = host_is_1 ? c_h : c_m;
-        const amrex::Real c2 = host_is_1 ? c_m : c_h;
-        const amrex::Real Y1 = cps.m1 / cps.rho;
-        const amrex::Real Y2 = amrex::Real(1.0) - Y1;
-        const amrex::Real c2mix = ps_cmix2(Y1, Y2, c1, c2);
-        const amrex::Real cmix = (c2mix > amrex::Real(0.0))
-            ? std::sqrt(c2mix) : amrex::max(c1, c2);
         AMREX_D_TERM(
           { const amrex::Real lam = std::abs(cps.ux) + cmix;
             if (lam > 0.0) { d = std::min(d, dx / lam); } },

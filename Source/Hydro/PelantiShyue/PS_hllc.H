@@ -109,59 +109,21 @@ Face face_from_state(int idir, const amrex::Real U[NVAR],
     f.P_2   = s.P2;
     f.P_mix = s.P_mix;
 
-    // Species carrier (pure CO₂).
-    Real Y[NUM_SPECIES];
-    ps_pure_species(Y);
-
-    // Per-phase c on the branch the core queried, at the same state; a
-    // phase the core did not query (Corridor, Absent, promotion-refused)
-    // takes the host's c as it takes the host's P, and an Absent phase
-    // also takes the host's rho, e, E.  PSAMR.ps_host_eos_safe: the core
-    // already solved both the host branch and (when queried) the minority
-    // branch through the non-aborting try (P, T, S and c together) at this
-    // (rho,e); s.host_c / s.minority_c carry that c out, so neither phase's
-    // c is queried a second time, by a different solver, at the identical
-    // (rho,e) -- that independent requery is exactly what aborted on a
-    // state the first try had just confirmed, for the host phase and then
-    // separately for the minority phase (follow-up 28).
+    // Per-phase c on the branch the core queried, at the same state, by the
+    // core's own dispatch (ps_cell_speeds, PS_state.H; follow-up 32): a phase
+    // the core did not query (Corridor, Absent, promotion-refused) takes the
+    // host's c as it takes the host's P; under PSAMR.ps_host_eos_safe each
+    // queried phase's c comes out of the try that set its P, so neither is
+    // queried a second time by a different solver (follow-up 28).  Both c_k
+    // are floored to 1 m/s on a non-finite or non-positive return (docs
+    // §8.3).  An Absent phase also takes the host's rho, e, E.
     Real c1, c2;
+    ps_cell_speeds(s, pr, c1, c2);
     if (s.host_is_1) {
-        if (pr.host_eos_safe) {
-            c1 = s.host_c;
-        } else {
-            EOS::REY2Cs_liquid(s.rho1, s.e1, Y, c1);
-        }
-        if (s.queried2) {
-            if (pr.host_eos_safe) {
-                c2 = s.minority_c;
-            } else {
-                EOS::REY2Cs_vapor(s.rho2, s.e2, Y, c2);
-            }
-        } else {
-            c2 = c1;
-            if (s.rg2 == PsRegime::Absent) { f.rho_2 = f.rho_1; f.e_2 = f.e_1; f.E_2 = f.E_1; }
-        }
+        if (!s.queried2 && s.rg2 == PsRegime::Absent) { f.rho_2 = f.rho_1; f.e_2 = f.e_1; f.E_2 = f.E_1; }
     } else {
-        if (pr.host_eos_safe) {
-            c2 = s.host_c;
-        } else {
-            EOS::REY2Cs_vapor(s.rho2, s.e2, Y, c2);
-        }
-        if (s.queried1) {
-            if (pr.host_eos_safe) {
-                c1 = s.minority_c;
-            } else {
-                EOS::REY2Cs_liquid(s.rho1, s.e1, Y, c1);
-            }
-        } else {
-            c1 = c2;
-            if (s.rg1 == PsRegime::Absent) { f.rho_1 = f.rho_2; f.e_1 = f.e_2; f.E_1 = f.E_2; }
-        }
+        if (!s.queried1 && s.rg1 == PsRegime::Absent) { f.rho_1 = f.rho_2; f.e_1 = f.e_2; f.E_1 = f.E_2; }
     }
-    // Both c_k are floored to 1 m/s on a non-finite or non-positive EOS
-    // return (docs §8.3, guard inventory).
-    if (!std::isfinite(c1) || c1 <= Real(0.0)) c1 = ps_const::C_MIN;
-    if (!std::isfinite(c2) || c2 <= Real(0.0)) c2 = ps_const::C_MIN;
     f.c_1 = c1;
     f.c_2 = c2;
 
