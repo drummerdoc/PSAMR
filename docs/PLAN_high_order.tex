@@ -4545,6 +4545,44 @@ as zero).
       limiter.
 \end{enumerate}
 
+\paragraph{The cell trace, read (11 December 2026).}
+\begin{enumerate}
+\item[(e)] \textbf{Holds.}  Both traced runs are bitwise with the
+      untraced runs (0 of 3 files each); 138 trace lines each.
+\item[(f)] \textbf{Refuted; the falsifier reached.}  The two traces agree
+      to all nine printed digits through the first three level-2 substeps
+      (5688--5690), every label.  In the fourth (5691), the input of stage
+      1 still agrees; the state after stage 1 differs by 2.2\,\% in
+      $\alpha_1$ ($2.906\times10^{-4}$ against $2.970\times10^{-4}$), after
+      stage 2 by 0.28\,\%, after stage 3 by 1.6\,\%.  Every later label,
+      the relaxation and the corridor projection included, carries that
+      difference unchanged.  The relaxation and the projection do not act
+      on this cell in this step.  The difference is in a hydro stage's rate.
+\end{enumerate}
+Reading: the cell's $\alpha_1$ moves by about $10^{-5}$ over the whole
+step, and the two binaries' stage-1 changes differ by $6\times10^{-6}$:
+the rate itself differs at order one, from inputs equal to nine digits at
+this cell.  Either a neighbour in the stencil already differs (the
+fourth-order stencil reaches three cells, and the level's coarse-fine
+ghosts come from level 1), or a branch in this cell's face states, its
+reconstruction or its positivity limiter goes the other way.
+
+\emph{Next, planned:} the same trace with the cell's line printed along
+each direction, offsets $-3$ to $3$ (\code{ps\_trace\_line\_dir},
+\code{ps\_trace\_line\_n} 3), both binaries, and the same line-by-line
+comparison at substep 5691.
+\begin{enumerate}
+\item[(g)] At substep 5691 the stage-1 input agrees to nine digits at all
+      seven cells of each line, while the stage-1 result differs at the
+      traced cell: the branch is in the cell's own face computation.
+      Falsifier: a neighbour's stage-1 input already differs above
+      $10^{-8}$, in which case the difference arrived from that neighbour
+      (or a ghost), and the trace moves there.
+\end{enumerate}
+The face trace inside the hydro rate (\code{[FACE-TRACE]}) is host-only;
+on the device it would need a code change (a copy to the host, as the
+cell trace does).  It is not used here.
+
 % =====================================================================
 \section{Parked}
 \label{sec:parked}
