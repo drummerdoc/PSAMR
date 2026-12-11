@@ -4405,6 +4405,26 @@ hours) are void, their bitwise comparisons stand.  GPU: not run; the
 device line is a CUDA build and the tube and J5 four-step replay on
 peart.
 
+\paragraph{The device line of step 1 and of the post-check, planned (11
+December 2026).}  On peart (\code{gnu}, CUDA, one GPU), from the J5
+checkpoint \code{chk\_c101422}.  Two builds: \code{54bfea10} (the code
+before step 1, with the post-check at default 1) and the branch tip (step
+1).  Runs: each binary to step 1426; the tip a second time to 1426 (the
+device's own reproducibility, so a difference between the binaries can be
+told from run-to-run noise); the tip to step 1440 at the defaults
+(\code{ps\_corridor\_postcheck} 1, \code{ps\_floor\_reach} 0); the tip to
+1440 with \code{ps\_floor\_reach} 1.
+\begin{enumerate}
+\item The tip's two runs to 1426 are bitwise each other.  Falsifier: a
+      difference, in which case prediction 2 cannot be read.
+\item The two binaries are bitwise at 1426.  Falsifier: a difference
+      while prediction 1 holds.
+\item Both runs to 1440 reach step 1440 with no \code{[PS-DEVFAIL]}
+      line; in particular the device passes step 1436, where it aborted
+      before the post-check (\code{566bf83a}).  Falsifier: an abort or a
+      device-failure line.
+\end{enumerate}
+
 % =====================================================================
 \section{Parked}
 \label{sec:parked}
