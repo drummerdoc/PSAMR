@@ -11,9 +11,11 @@
 #include <AMReX_MultiFab.H>
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
+#include <AMReX_VisMF.H>
 #include <iomanip>
 #include <vector>
 #include <string>
+#include <cstdint>
 #include "IndexDefines.H"
 #include "PS_dials.H"
 
@@ -35,6 +37,9 @@ inline int ps_trace_cell_level() { static const int l = ps_dial_int("ps_trace_le
 // too, each with its offset.
 inline int ps_trace_line_dir() { static const int d = ps_dial_int("ps_trace_line_dir", -1); return d; }
 inline int ps_trace_line_n()   { static const int n = ps_dial_int("ps_trace_line_n", 0); return n; }
+// PSAMR.ps_trace_prec (9): the digits the cell trace and the face trace
+// print (17 shows every bit of a double; follow-up 33).
+inline int ps_trace_prec()     { static const int n = ps_dial_int("ps_trace_prec", 9); return n; }
 inline bool ps_trace_cell_on(int level) { return ps_trace_cell_iv()[0] > -1000000 && level == ps_trace_cell_level(); }
 // The level, level step and stage of the hydro rate being computed, set
 // by the stage loop around rhs() (PSAMR_advance.cpp) and read by the
@@ -90,7 +95,7 @@ inline void ps_cell_trace(const amrex::MultiFab& S, int level, int step, const c
         const amrex::Real e1 = (m1 > 0.0) ? get(UE1) / m1 - ke : 0.0;
         const amrex::Real e2 = (m2 > 0.0) ? get(UE2) / m2 - ke : 0.0;
         const amrex::Real em = get(UEDEN) / rho - ke;   // the mixture's (follow-up 31, D2)
-        amrex::AllPrint() << std::setprecision(9) << "[CELL-TRACE] step " << step << " " << label
+        amrex::AllPrint() << std::setprecision(ps_trace_prec()) << "[CELL-TRACE] step " << step << " " << label
                           << (ln > 0 ? " off=" : "") << (ln > 0 ? std::to_string(off) : std::string(""))
                           << (pass == 1 ? " ghost" : "")
                           << ": a1=" << a1 << " m1=" << m1 << " rho1=" << (a1 > 0.0 ? m1 / a1 : -1.0) << " e1=" << e1
@@ -176,6 +181,9 @@ inline void ps_ghost_residue(const amrex::MultiFab& S, const amrex::BoxArray& ba
 //    PSAMR.ps_inject_step  = levelSteps(level) as the tracer prints it
 //    PSAMR.ps_inject_stage = stage number, 1-based (default 1)
 //    PSAMR.ps_inject_m1, PSAMR.ps_inject_ue1 = the values written
+//    PSAMR.ps_inject_rel = r (0 = off): instead of the two values, the
+//      cell's liquid mass is multiplied by (1 + r) and its liquid energy
+//      left as it is (follow-up 33: a planted last-bit perturbation)
 //  Host builds only; a device build aborts if the dial is set.  Inert
 //  without PSAMR.ps_inject_cell.
 // =====================================================================
@@ -194,21 +202,115 @@ inline void ps_cell_inject(amrex::MultiFab& S, int level, int step, int stage)
     if (level != il || step != is || stage != ig) return;
     static const amrex::Real m1v = ps_dial_real("ps_inject_m1", 0.0);
     static const amrex::Real e1v = ps_dial_real("ps_inject_ue1", 0.0);
+    static const amrex::Real relv = ps_dial_real("ps_inject_rel", 0.0);
     const amrex::IntVect iv(AMREX_D_DECL(v[0], v[1], v[2]));
     for (amrex::MFIter mfi(S); mfi.isValid(); ++mfi) {
         if (!mfi.fabbox().contains(iv)) continue;
         auto const& sa = S.array(mfi);
-        amrex::AllPrint() << std::setprecision(9) << "[CELL-INJECT] step " << step << " stage " << stage
+        const amrex::Real m1n = (relv != 0.0) ? sa(iv, UM1RHO1) * (amrex::Real(1.0) + relv) : m1v;
+        const amrex::Real e1n = (relv != 0.0) ? sa(iv, UE1) : e1v;
+        amrex::AllPrint() << std::setprecision(relv != 0.0 ? 17 : 9) << "[CELL-INJECT] step " << step << " stage " << stage
                           << " cell " << iv << (mfi.validbox().contains(iv) ? " valid" : " ghost")
                           << " box " << mfi.validbox()
-                          << ": m1 " << sa(iv, UM1RHO1) << " -> " << m1v
-                          << ", UE1 " << sa(iv, UE1) << " -> " << e1v << "\n";
-        sa(iv, UM1RHO1) = m1v;
-        sa(iv, UE1) = e1v;
+                          << ": m1 " << sa(iv, UM1RHO1) << " -> " << m1n
+                          << ", UE1 " << sa(iv, UE1) << " -> " << e1n << "\n";
+        sa(iv, UM1RHO1) = m1n;
+        sa(iv, UE1) = e1n;
     }
 #endif
 #else
     amrex::ignore_unused(S, level, step, stage);
 #endif
 }
+// =====================================================================
+//  ps_state_noise (follow-up 33): a test hook.  Multiplies every chosen
+//  component of every cell (valid and ghost) of a stage's input state by
+//  (1 + r xi), xi in [-1, 1] a fixed function of the cell index, the
+//  component, the level step, the stage and the seed (the same number in
+//  every box that holds the cell), just before that stage's rate is
+//  computed: last-bit differences planted everywhere, as a second
+//  compiler's rounding would leave them.  The stage's own state is not
+//  touched (the caller hands the bordered copy).
+//    PSAMR.ps_noise_rel   = r (0 = off)
+//    PSAMR.ps_noise_seed  = seed (1)
+//    PSAMR.ps_noise_level = level (-1 = every level)
+//    PSAMR.ps_noise_comp  = state component (-1 = every one)
+//    PSAMR.ps_noise_step_lo, ps_noise_step_hi = the level steps of
+//      ps_noise_level it acts in (-1 = unbounded; with ps_noise_level -1
+//      the bounds are not applied)
+//    PSAMR.ps_noise_stage = the stage it acts in (0 = every stage)
+//  Host builds only; a device build aborts if the dial is set.  Inert
+//  at r = 0.
+// =====================================================================
+inline void ps_state_noise(amrex::MultiFab& S, int level, int step, int stage)
+{
+#if defined(USE_PS_HYDRO)
+    static const amrex::Real r = ps_dial_real("ps_noise_rel", 0.0);
+    if (r == 0.0) return;
+#if defined(AMREX_USE_GPU)
+    amrex::ignore_unused(S, level, step, stage);
+    amrex::Abort("PSAMR.ps_noise_rel is a host-build test hook (follow-up 33)");
+#else
+    static const int seed = ps_dial_int("ps_noise_seed", 1);
+    static const int nl = ps_dial_int("ps_noise_level", -1);
+    static const int nc = ps_dial_int("ps_noise_comp", -1);
+    static const int slo = ps_dial_int("ps_noise_step_lo", -1);
+    static const int shi = ps_dial_int("ps_noise_step_hi", -1);
+    static const int nst = ps_dial_int("ps_noise_stage", 0);
+    if (nl >= 0 && level != nl) return;
+    if (nl >= 0 && slo >= 0 && step < slo) return;
+    if (nl >= 0 && shi >= 0 && step > shi) return;
+    if (nst > 0 && stage != nst) return;
+    const int ncomp = S.nComp();
+    for (amrex::MFIter mfi(S); mfi.isValid(); ++mfi) {
+        auto const& sa = S.array(mfi);
+        amrex::LoopOnCpu(mfi.fabbox(), ncomp, [&] (int i, int j, int k, int n) {
+            if (nc >= 0 && n != nc) return;
+            std::uint64_t z = (std::uint64_t(std::uint32_t(i)) * 0x9E3779B97F4A7C15ULL)
+                            ^ (std::uint64_t(std::uint32_t(j)) * 0xC2B2AE3D27D4EB4FULL)
+                            ^ (std::uint64_t(std::uint32_t(k)) * 0x165667B19E3779F9ULL)
+                            ^ (std::uint64_t(n + 1) * 0xD6E8FEB86659FD93ULL)
+                            ^ (std::uint64_t(seed) * 0xFF51AFD7ED558CCDULL)
+                            ^ (std::uint64_t(step) * 0xC4CEB9FE1A85EC53ULL)
+                            ^ (std::uint64_t(stage + 16 * level) * 0x2545F4914F6CDD1DULL);
+            z ^= z >> 30; z *= 0xBF58476D1CE4E5B9ULL; z ^= z >> 27; z *= 0x94D049BB133111EBULL; z ^= z >> 31;
+            const amrex::Real xi = amrex::Real(2.0) * (amrex::Real(z >> 11) / amrex::Real(9007199254740992.0)) - amrex::Real(1.0);
+            sa(i, j, k, n) *= (amrex::Real(1.0) + r * xi);
+        });
+    }
+#endif
+#else
+    amrex::ignore_unused(S, level, step, stage);
+#endif
+}
+// =====================================================================
+//  The stage dump (follow-up 33): a test instrument.  With
+//  PSAMR.ps_stage_dump = <directory> (absent = off; host builds only),
+//  every stage of every level writes one small MultiFab,
+//  <directory>/L<level>_s<level step>_g<stage>, holding per cell: the
+//  order-4 fall-back flag of each direction (comps 0..2; 1 raw averages,
+//  3 for the edge domain alone, 4 limited when PSAMR.ps_wp_edge_limit is
+//  on), the smaller of the positivity limiter's two theta (comp 3), and
+//  alpha_1, the liquid mass and the liquid energy of the state the stage
+//  made (comps 4..6).  Two runs' dumps are compared stage by stage to
+//  find the first cell and stage at which they part.  PS_umeth writes
+//  the flags through ps_stage_dump_mf(); the stage loop writes the file.
+// =====================================================================
+inline const std::string& ps_stage_dump_dir()
+{
+    static const std::string d = []() { std::string v; amrex::ParmParse pp("PSAMR"); pp.query("ps_stage_dump", v); return v; }();
+    return d;
+}
+inline amrex::MultiFab*& ps_stage_dump_mf() { static amrex::MultiFab* p = nullptr; return p; }
+//  The dump's fab that holds the box (no MFIter: the caller is inside one).
+inline amrex::FArrayBox* ps_stage_dump_fab(const amrex::Box& bx)
+{
+    amrex::MultiFab* sd = ps_stage_dump_mf();
+    if (sd == nullptr) return nullptr;
+    for (int n = 0; n < sd->size(); ++n) {
+        if (sd->DistributionMap()[n] == amrex::ParallelDescriptor::MyProc() && sd->boxArray()[n].contains(bx)) { return &((*sd)[n]); }
+    }
+    return nullptr;
+}
+constexpr int PS_SD_FB = 0, PS_SD_TH = 3, PS_SD_A1 = 4, PS_SD_M1 = 5, PS_SD_E1 = 6, PS_SD_NCOMP = 7;
 #endif

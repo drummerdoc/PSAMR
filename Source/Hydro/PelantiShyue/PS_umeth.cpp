@@ -1206,6 +1206,22 @@ PS_umeth(const Box& bx,
             });
 #endif
             BL_PROFILE_VAR_STOP(ps_wp_recon_prof);
+#if !defined(AMREX_USE_GPU)
+            //  Follow-up 33: the fall-back flag of each direction into the
+            //  stage dump.  Host only; inert without PSAMR.ps_stage_dump.
+            if (amrex::FArrayBox* sdf = ps_stage_dump_fab(bx)) {
+                auto const& sda = sdf->array();
+                amrex::LoopOnCpu(bx, [&] (int i, int j, int k) {
+                    sda(i,j,k,PS_SD_FB + 0) = rq_x(i,j,k,PS_RECON::RQ_FB);
+#if (AMREX_SPACEDIM >= 2)
+                    sda(i,j,k,PS_SD_FB + 1) = rq_y(i,j,k,PS_RECON::RQ_FB);
+#endif
+#if (AMREX_SPACEDIM == 3)
+                    sda(i,j,k,PS_SD_FB + 2) = rq_z(i,j,k,PS_RECON::RQ_FB);
+#endif
+                });
+            }
+#endif
         }
 
         // ---- Pass 1: fluctuations → F* (conserved flx), A⁻/A⁺ (non-
@@ -1388,6 +1404,35 @@ PS_umeth(const Box& bx,
             amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
                 const Real t = amrex::min(thc(i,j,k,0), thc(i,j,k,1));
                 if (t < Real(1.0)) ps_guard::count_wp_pos_cell(double(t)); });
+#if !defined(AMREX_USE_GPU)
+            if (amrex::FArrayBox* sdf = ps_stage_dump_fab(bx)) {   // follow-up 33: theta into the stage dump
+                auto const& sda = sdf->array();
+                amrex::LoopOnCpu(bx, [&] (int i, int j, int k) { sda(i,j,k,PS_SD_TH) = amrex::min(thc(i,j,k,0), thc(i,j,k,1)); });
+            }
+            //  Follow-up 33: the limiter's theta of the traced cell (and its
+            //  line) and of its face neighbours, per phase, and the unscaled
+            //  phase-mass fluxes of its faces.  Host only; reads only; inert
+            //  without PSAMR.ps_trace_cell and ps_trace_prec above 9.
+            if (ps_trace_cell_on(ps_trace_ctx().level) && ps_trace_prec() > 9) {
+                const int fld = ps_trace_line_dir(), fln = (fld >= 0 && fld < AMREX_SPACEDIM) ? ps_trace_line_n() : 0;
+                amrex::Array4<const Real> fes[AMREX_SPACEDIM] = { AMREX_D_DECL(fxc, fyc, fzc) };
+                for (int foff = -fln; foff <= fln; ++foff) {
+                    amrex::IntVect tv = ps_trace_cell_iv(); if (fln > 0) tv[fld] += foff;
+                    if (!bx.contains(tv)) continue;
+                    amrex::AllPrint pr; pr.SetPrecision(ps_trace_prec());
+                    pr << "[THETA-TRACE] step " << ps_trace_ctx().step << " stage " << ps_trace_ctx().stage
+                       << (fln > 0 ? " off=" : "") << (fln > 0 ? std::to_string(foff) : std::string(""))
+                       << ": cell th1=" << thc(tv, 0) << " th2=" << thc(tv, 1);
+                    for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+                        const amrex::IntVect e = amrex::IntVect::TheDimensionVector(d);
+                        pr << " | dir " << d << " lo nbr th1=" << thc(tv - e, 0) << " th2=" << thc(tv - e, 1)
+                           << " hi nbr th1=" << thc(tv + e, 0) << " th2=" << thc(tv + e, 1)
+                           << " raw F_m1 lo=" << fes[d](tv, UM1RHO1) << " hi=" << fes[d](tv + e, UM1RHO1);
+                    }
+                    pr << "\n";
+                }
+            }
+#endif
         } else {
         const amrex::Array4<const Real> src_x = o4 ? amrex::Array4<const Real>(rq_x) : uin_arr;
         amrex::ParallelFor(wxbx,
@@ -1415,32 +1460,56 @@ PS_umeth(const Box& bx,
         //  face fluxes, per direction, after the face solve (and the
         //  positivity limiter's scaling).  Host builds only; reads only;
         //  inert without PSAMR.ps_trace_cell.
-        if (o4 && ps_trace_cell_on(ps_trace_ctx().level) && bx.contains(ps_trace_cell_iv())) {
-            const amrex::IntVect tv = ps_trace_cell_iv();
+        if (o4 && ps_trace_cell_on(ps_trace_ctx().level)) {
+          //  The traced cell and, with ps_trace_line_dir / ps_trace_line_n,
+          //  the cells of its line that this box holds (follow-up 33).  At
+          //  ps_trace_prec above its default 9 the edges print the whole
+          //  primitive set and the faces their phase-mass fluxes and
+          //  non-conserved fluctuations, at that many digits.
+          const int fld = ps_trace_line_dir(), fln = (fld >= 0 && fld < AMREX_SPACEDIM) ? ps_trace_line_n() : 0;
+          const int fprec = (ps_trace_prec() > 9) ? ps_trace_prec() : 6;
+          const bool full = (ps_trace_prec() > 9);
+          for (int foff = -fln; foff <= fln; ++foff) {
+            amrex::IntVect tv = ps_trace_cell_iv(); if (fln > 0) tv[fld] += foff;
+            if (!bx.contains(tv)) continue;
             const PsTraceCtx& tc = ps_trace_ctx();
             amrex::Array4<const Real> rqs[AMREX_SPACEDIM] = { AMREX_D_DECL(amrex::Array4<const Real>(rq_x), amrex::Array4<const Real>(rq_y), amrex::Array4<const Real>(rq_z)) };
             amrex::Array4<const Real> fls[AMREX_SPACEDIM] = { AMREX_D_DECL(amrex::Array4<const Real>(flx1), amrex::Array4<const Real>(flx2), amrex::Array4<const Real>(flx3)) };
+            amrex::Array4<const Real> wps[AMREX_SPACEDIM] = { AMREX_D_DECL(amrex::Array4<const Real>(wp_fluct_x), amrex::Array4<const Real>(wp_fluct_y), amrex::Array4<const Real>(wp_fluct_z)) };
             auto edge = [&](const amrex::Array4<const Real>& rq, const amrex::IntVect& c, bool hi) {
                 const int p0 = hi ? PS_RECON::RQ_PH : PS_RECON::RQ_PL, u0 = hi ? NVAR : 0;
-                std::ostringstream o; o << std::setprecision(6)
+                std::ostringstream o; o << std::setprecision(fprec)
                     << (hi ? "hi" : "lo") << "(fb=" << rq(c, PS_RECON::RQ_FB)
                     << " a1=" << rq(c, p0 + PS_RECON::IA1) << " r1=" << rq(c, p0 + PS_RECON::IR1)
                     << " e1=" << rq(c, p0 + PS_RECON::IE1) << " e2=" << rq(c, p0 + PS_RECON::IE2)
-                    << " UE1=" << rq(c, u0 + UE1) << " UE2=" << rq(c, u0 + UE2) << " UE=" << rq(c, u0 + UEDEN) << ")";
+                    << " UE1=" << rq(c, u0 + UE1) << " UE2=" << rq(c, u0 + UE2) << " UE=" << rq(c, u0 + UEDEN);
+                if (full) { o << " r2=" << rq(c, p0 + PS_RECON::IR2); for (int m = 0; m < AMREX_SPACEDIM; ++m) o << " u" << m << "=" << rq(c, p0 + PS_RECON::IU + m); }
+                o << ")";
+                return o.str();
+            };
+            auto wface = [&](const amrex::Array4<const Real>& w, const amrex::Array4<const Real>& f, const amrex::IntVect& c) {
+                std::ostringstream o; o << std::setprecision(fprec) << "F_m2=" << f(c, UM2RHO2) << " w=";
+                for (int q = 0; q < 16; ++q) o << (q ? "," : "") << w(c, q);
                 return o.str();
             };
             for (int d = 0; d < AMREX_SPACEDIM; ++d) {
                 const amrex::IntVect e = amrex::IntVect::TheDimensionVector(d);
                 const amrex::IntVect fl = tv, fh = tv + e;   // the low and high faces (nodal index)
                 const Real Fl = fls[d](fl, UEDEN), Fh = fls[d](fh, UEDEN);
-                amrex::AllPrint() << std::setprecision(6) << "[FACE-TRACE] step " << tc.step << " stage " << tc.stage << " dir " << d
+                amrex::AllPrint() << std::setprecision(fprec) << "[FACE-TRACE] step " << tc.step << " stage " << tc.stage << " dir " << d
+                    << (fln > 0 ? " off=" : "") << (fln > 0 ? std::to_string(foff) : std::string(""))
                     << ": low face F_E=" << Fl << " F_rho=" << fls[d](fl, URHO) << " F_m1=" << fls[d](fl, UM1RHO1)
                     << " | high face F_E=" << Fh << " F_rho=" << fls[d](fh, URHO) << " F_m1=" << fls[d](fh, UM1RHO1)
                     << " | -(Fh-Fl)/dx*dt=" << -(Fh - Fl) / dx[d] * dt << "\n"
                     << "    left nbr " << edge(rqs[d], tv - e, true) << "\n"
                     << "    cell     " << edge(rqs[d], tv, false) << " " << edge(rqs[d], tv, true) << "\n"
                     << "    right nbr " << edge(rqs[d], tv + e, false) << "\n";
+                if (full) {
+                    amrex::AllPrint() << "    low face  " << wface(wps[d], fls[d], fl) << "\n"
+                                      << "    high face " << wface(wps[d], fls[d], fh) << "\n";
+                }
             }
+          }
         }
 #endif
 

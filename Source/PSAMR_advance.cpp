@@ -939,6 +939,14 @@ PSAMR::PSAMR_advance (Real time,
             ps_trace_ctx() = PsTraceCtx{level, parent->levelSteps(level), s + 1};   // follow-up 31, D4/R3: the traces' context (the ghost-residue count in rk_fill, the face trace in rhs)
             if (s > 0 || imex || level > 0) { rk_fill(Sborder, ts, s + 1, amr_iteration, amr_ncycle); }
             ps_cell_inject(Sborder, level, parent->levelSteps(level), s + 1);   // follow-up 31, D3 test hook; inert without PSAMR.ps_inject_cell
+            ps_state_noise(Sborder, level, parent->levelSteps(level), s + 1);   // follow-up 33 test hook; inert without PSAMR.ps_noise_rel
+#if defined(USE_PS_HYDRO) && !defined(AMREX_USE_GPU)
+            amrex::MultiFab sd_mf;   // follow-up 33: the stage dump; inert without PSAMR.ps_stage_dump
+            if (!ps_stage_dump_dir().empty()) {
+                sd_mf.define(grids, dmap, PS_SD_NCOMP, 0); sd_mf.setVal(0.0); sd_mf.setVal(1.0, PS_SD_TH, 1, 0);
+                ps_stage_dump_mf() = &sd_mf;
+            }
+#endif
             rhs(s, Sborder, ts);
             ps_trace_ctx() = PsTraceCtx{};
             { std::string lb = "stage " + std::to_string(s + 1) + " in"; cell_trace(Sborder, lb.c_str());
@@ -947,6 +955,15 @@ PSAMR::PSAMR_advance (Real time,
             if (tab[s].b != amrex::Real(1.0)) { S_new.mult(tab[s].b, 0, NVAR, 0); }
             if (tab[s].a != amrex::Real(0.0)) { MultiFab::Saxpy(S_new, tab[s].a, S_old, 0, 0, NVAR, 0); }
             { std::string lb = "stage " + std::to_string(s + 1) + " combined"; cell_trace(S_new, lb.c_str()); }
+#if defined(USE_PS_HYDRO) && !defined(AMREX_USE_GPU)
+            if (ps_stage_dump_mf() != nullptr) {
+                ps_stage_dump_mf() = nullptr;
+                MultiFab::Copy(sd_mf, S_new, UALPHA1, PS_SD_A1, 1, 0);
+                MultiFab::Copy(sd_mf, S_new, UM1RHO1, PS_SD_M1, 1, 0);
+                MultiFab::Copy(sd_mf, S_new, UE1, PS_SD_E1, 1, 0);
+                amrex::VisMF::Write(sd_mf, ps_stage_dump_dir() + "/L" + std::to_string(level) + "_s" + std::to_string(parent->levelSteps(level)) + "_g" + std::to_string(s + 1));
+            }
+#endif
             if (s < ns - 1) { post(s); }
         }
         // The next finer level's stage ghosts come from these.
