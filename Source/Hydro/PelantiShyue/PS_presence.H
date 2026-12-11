@@ -55,12 +55,12 @@ struct PsPres {
     // EOS's scale spans about [-1.5e5, 4e6].
     amrex::Real e_deg_lo     = amrex::Real(-2.0e6);
     amrex::Real e_deg_hi     = amrex::Real( 2.0e7);
-    // ps_corridor_postcheck (0): 1 = the corridor projection onto a
+    // ps_corridor_postcheck (1; Marc, 11 Dec 2026): 1 = the corridor projection onto a
     // supercritical host's density (PS_corridor.H) first probes the phase's
     // kept energy at that density on its own branch and writes nothing when
     // there is no root (follow-up 31: those writes seed the floor's rootless
     // liquids and the J5 step-1436 host).
-    bool        corridor_postcheck = false;
+    bool        corridor_postcheck = true;
 };
 
 //  Frozen mass-weighted mixture sound speed squared, c^2 = Y1 c1^2 + Y2 c2^2,
@@ -145,7 +145,7 @@ inline const PsPres& ps_presence_params()
         v.rho_deg         = ps_dial_real("ps_presence_rho_deg",  v.rho_deg);
         v.e_deg_lo        = ps_dial_real("ps_presence_e_deg_lo", v.e_deg_lo);
         v.e_deg_hi        = ps_dial_real("ps_presence_e_deg_hi", v.e_deg_hi);
-        v.corridor_postcheck = ps_dial_int("ps_corridor_postcheck", 0) != 0;
+        v.corridor_postcheck = ps_dial_int("ps_corridor_postcheck", 1) != 0;
         // ps_presence_vanish is also the fold threshold and must stay > 0.
         return v;
     }();

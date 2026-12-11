@@ -232,7 +232,8 @@ void ps_corridor_project(int i, int j, int k,
 #endif
         return;
     }
-    //  The post-check (PSAMR.ps_corridor_postcheck, default 0; follow-up 31):
+    //  The post-check (PSAMR.ps_corridor_postcheck, default 1 by Marc,
+    //  11 December 2026; follow-up 31):
     //  onto a supercritical host's density, write only if the phase's kept
     //  energy has a root there on its own branch.  Measured (fu31_ca): every
     //  such write in J5 left the phase rootless, and those phases are the
