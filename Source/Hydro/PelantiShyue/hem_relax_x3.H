@@ -48,6 +48,16 @@ struct PsPressureRelaxParams {
     //  physically.  Default off, bit-identical to today's barrier.
     bool   sat_barrier = false;
     double sat_margin  = 0.5;
+    //  PSAMR.ps_rk_project_stall (0; follow-up 33, the stage projection's
+    //  own): > 0 = a walk that ends its max_iter iterations without meeting
+    //  tol_P_rel is not discarded when the smallest residual it visited is
+    //  below this bound: that iterate is written back.  A tolerance at the
+    //  round-off of the liquid's pressure leaves the Newton stepping between
+    //  two neighbouring alpha with the residual just above the tolerance at
+    //  both; whether it ends there or converges turns on a last bit, and a
+    //  discarded walk leaves the cell unprojected (1e-4 of alpha_1).  0 =
+    //  the walk is discarded, as before.
+    double stall_accept = 0.0;
 };
 
 // Instantaneous mechanical relaxation (Saurel-Petitpas-Berry): Newton on
@@ -164,6 +174,9 @@ inline bool ps_pressure_relax_cell(V6& U, const PsPhaseAPI& eos,
     };
 #endif
 
+    //  The best iterate visited (p.stall_accept; follow-up 33).
+    double best_res = std::numeric_limits<double>::max();
+    double best_alpha = alpha, best_e1 = e_1, best_e2 = e_2;
     for (int iter = 0; iter < p.max_iter; ++iter) {
         PS_COUNT(++ps_mt_stats().pr_iters);   // PSAMR.ps_mt_diag: the nesting multiplier
         // Query per-phase P at current state.
@@ -215,6 +228,10 @@ inline bool ps_pressure_relax_cell(V6& U, const PsPhaseAPI& eos,
             U[5] = m2 * (e_2 + 0.5 * u * u);
             PS_COUNT(++ps_pressure_relax_count());
             return true;
+        }
+
+        if (p.stall_accept > 0.0 && std::abs(P_diff) < best_res * P_max) {
+            best_res = std::abs(P_diff) / P_max; best_alpha = alpha; best_e1 = e_1; best_e2 = e_2;
         }
 
         const double P_I = 0.5 * (P1 + P2);   // interface pressure: arithmetic mean
@@ -306,6 +323,17 @@ inline bool ps_pressure_relax_cell(V6& U, const PsPhaseAPI& eos,
         if (!std::isfinite(e_1) || !std::isfinite(e_2)) {
             if (out_reason) *out_reason = PSR_BAD_EOS; return false;
         }
+    }
+    //  A stalled walk (p.stall_accept): its best iterate is the answer.
+    if (p.stall_accept > 0.0 && best_res < p.stall_accept) {
+#if !defined(AMREX_USE_GPU)
+        tr_print("stalled, best iterate kept");
+#endif
+        U[0] = best_alpha;
+        U[4] = m1 * (best_e1 + 0.5 * u * u);
+        U[5] = m2 * (best_e2 + 0.5 * u * u);
+        PS_COUNT(++ps_pressure_relax_count());
+        return true;
     }
     // Failed to converge within max_iter; leave U unchanged.
 #if !defined(AMREX_USE_GPU)

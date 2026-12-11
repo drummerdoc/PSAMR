@@ -189,6 +189,21 @@ PSAMR::PSAMR_advance (Real time,
             amrex::Abort("PSAMR.ps_rk_project_tol must lie in (0, 1)");
         }
         return v; }();
+    //   PSAMR.ps_rk_project_stall (0): > 0 = the stage projection keeps
+    //     the best iterate of a walk that ends its 30 iterations without
+    //     meeting ps_rk_project_tol, when that iterate's residual is below
+    //     this bound, instead of leaving the cell unprojected (follow-up
+    //     33: at 1e-10 the Newton can step for ever between two neighbouring
+    //     alpha at the round-off of the liquid's pressure, and whether it
+    //     does turns on a last bit).  The average-form projection of the
+    //     explicit stages only; the point form and the IMEX sweep are as
+    //     before.  docs/PLAN_fu33_switch.pdf.
+    static const amrex::Real ps_rk_project_stall_cached = []() -> amrex::Real {
+        const amrex::Real v = ps_dial_real("ps_rk_project_stall", amrex::Real(0.0));
+        if (v < amrex::Real(0.0) || v >= amrex::Real(1.0)) {
+            amrex::Abort("PSAMR.ps_rk_project_stall must lie in [0, 1)");
+        }
+        return v; }();
     //   PSAMR.ps_imex (0): 3 = the IMEX pairing IMEX-SSP3(4,3,3): the X3F
     //     kernel's backward-Euler solves inside the stages, the stage
     //     transfers combined in the reaction step with a per-cell fallback,
@@ -910,7 +925,7 @@ PSAMR::PSAMR_advance (Real time,
                     rk_fill(Sborder, prev_time + tab[s + 1].t * dt, s + 2, amr_iteration, amr_ncycle);
                     ps_apply_mechanical_projection_pt(S_new, Sborder, ps_rk_project_tol_cached);
                 } else {
-                    ps_apply_mechanical_projection(S_new, 0, ps_rk_project_tol_cached);
+                    ps_apply_mechanical_projection(S_new, 0, ps_rk_project_tol_cached, ps_rk_project_stall_cached);
                 }
                 cell_trace(S_new, "post projection");
             }

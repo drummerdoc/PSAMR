@@ -207,7 +207,8 @@ ps_mechanical_relax_admitted(int i, int j, int k,
                              amrex::Array4<amrex::Real> const& U,
                              hem::PsPhaseAPI const& eos,
                              amrex::Real alpha1_in, amrex::Real m1, amrex::Real m2,
-                             double tol_P_rel = hem::PsPressureRelaxParams{}.tol_P_rel)
+                             double tol_P_rel = hem::PsPressureRelaxParams{}.tol_P_rel,
+                             double stall_accept = 0.0)
 {
     // V6[3] = rho_mix |u|: the kernel forms ½(V6[3]/rho_mix)² = ½|u|²,
     // which is direction-free, so the momentum magnitude is exact.
@@ -224,6 +225,7 @@ ps_mechanical_relax_admitted(int i, int j, int k,
     int reason = hem::PSR_OK;
     hem::PsPressureRelaxParams prp{};
     prp.tol_P_rel = tol_P_rel;
+    prp.stall_accept = stall_accept;   // PSAMR.ps_rk_project_stall (the stage projection only)
 #if !defined(AMREX_USE_GPU)
     //  PSAMR.ps_relax_trace (0): the first N failing or barrier-reaching
     //  walks of the run, printed with their cell (follow-up 21).
@@ -255,14 +257,15 @@ inline void
 ps_mechanical_relax_cell(int i, int j, int k,
                           amrex::Array4<amrex::Real> const& U,
                           hem::PsPhaseAPI const& eos, const PsPres& pr,
-                          double tol_P_rel = hem::PsPressureRelaxParams{}.tol_P_rel)
+                          double tol_P_rel = hem::PsPressureRelaxParams{}.tol_P_rel,
+                          double stall_accept = 0.0)
 {
     // Entry classification: non-finite, near-pure (either side), a
     // non-positive phase mass and the presence gate (refusal counted) all
     // return without touching the cell.
     amrex::Real alpha1_in, m1, m2;
     if (!ps_relax_entry_gate(i, j, k, U, pr, alpha1_in, m1, m2)) return;
-    ps_mechanical_relax_admitted(i, j, k, U, eos, alpha1_in, m1, m2, tol_P_rel);
+    ps_mechanical_relax_admitted(i, j, k, U, eos, alpha1_in, m1, m2, tol_P_rel, stall_accept);
 }
 
 
@@ -999,7 +1002,7 @@ ps_apply_imex_sweep(amrex::MultiFab& S, amrex::MultiFab& D, amrex::iMultiFab& st
 // -----------------------------------------------------------------
 inline void
 ps_apply_mechanical_projection(amrex::MultiFab& S, int nghost = 0,
-                               double tol_P_rel = 1.0e-10)
+                               double tol_P_rel = 1.0e-10, double stall_accept = 0.0)
 {
     BL_PROFILE("PS::ps_apply_mechanical_projection()");
     const hem::PsPhaseAPI eos = ps_make_psamr_eos_api();
@@ -1013,7 +1016,7 @@ ps_apply_mechanical_projection(amrex::MultiFab& S, int nghost = 0,
             hem::hem_diag::set(i, j, k, "the relaxation (PS_relax.H), the cell");
 #endif
             HEM_DEVFAIL_SCOPE(ps_dfs, i, j, k, hem::devfail::SITE_RELAX);   // the device failure channel (follow-up 29)
-            ps_mechanical_relax_cell(i, j, k, U, eos, l_pres, tol_P_rel);
+            ps_mechanical_relax_cell(i, j, k, U, eos, l_pres, tol_P_rel, stall_accept);
         });
     }
 }
