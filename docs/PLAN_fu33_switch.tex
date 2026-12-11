@@ -379,4 +379,355 @@ stage by stage.
       the means below $10^{-8}$.  Read, with a loose prediction.
 \end{enumerate}
 
+\paragraph{Read (11 December 2026).}  The six runs exit 0.
+\begin{enumerate}
+\item \textbf{Holds.}  Dial 0 (with the dump on) is bitwise a0 on all
+      three levels.
+\item \textbf{Holds.}  At dial 1, after stage 1 of 5688 the largest
+      relative difference between the run without noise and the four
+      seeds, over $\alpha_1$, liquid mass and liquid energy of every cell
+      that holds liquid, is $3\times10^{-13}$ to $2\times10^{-12}$; no
+      $\theta$ changes side, no flag flips.  At the face of the table
+      above the residue is still $-5.3\times10^{-15}$ without noise and
+      $+2.3\times10^{-14}$ with seed 2, the empty cell's $\theta_1$ is 1 in
+      both, and the fluctuation $-4\,859\,239.46$ is kept in both.
+\item \textbf{Holds.}  At 1423 the largest difference on level 2 between
+      the run without noise and each seed is $1.5\times10^{-13}$ to
+      $4.6\times10^{-12}$ of the range over all nine variables (the old
+      rule: $4\times10^{-7}$ to $2\times10^{-4}$), the means $10^{-17}$ to
+      $10^{-16}$.  After the last stage of the step the largest relative
+      difference of any liquid cell is $7\times10^{-12}$; no flag flips
+      and no $\theta$ changes side at any stage of any seed.  In this
+      step the limiter was the only switch a last bit could trip.
+\item \textbf{Holds.}  The remedy's own effect on J5 over the one step
+      (dial 1 against dial 0, no noise): at most $7.8\times10^{-6}$ of the
+      range on level 2 ($\rho E$), $2.5\times10^{-6}$ on level 1,
+      $7.6\times10^{-7}$ on level 0; means $10^{-11}$ and below.  After the
+      first stage 171 cells differ by more than $10^{-9}$, the largest
+      $2.9\,\%$ in the liquid mass of a cell with $\alpha_1 =
+      1.4\times10^{-8}$.  That is the size of what the old rule did by
+      chance.
+\end{enumerate}
+One step is twelve level-2 stages; the noise grows from $10^{-15}$ to
+$5\times10^{-12}$ over them at dial 1, a factor of about two a stage,
+which is the flow's own sensitivity.  Whether a second switch shows over
+more steps (a regrid, the folds, the edge test) is experiment 6.
+
+\section{Experiment 5: bitwise at dial 0}
+
+\paragraph{Plan (written before the run).}  Two sets of serial
+\code{llvm} binaries: the base (\code{ba5511a1}, exported with
+\code{git archive}) and this branch with the remedy, every new dial at
+its default.
+\begin{description}[nosep]
+\item[5a] The reference set of \code{fu29\_cycle/refs/run\_refs.sh}
+      (eight B5 runs in one dimension, four blowdown-tube runs, four XC2D
+      runs, three ADV2D runs), run from this worktree: new against base,
+      and new against the stored references \code{refs/ref} for the
+      fifteen serial members.  The four XC2D members ran on four ranks in
+      the stored set; here they run serial, base against new only.
+\item[5b] The same set with \code{PSAMR.ps\_wp\_mass\_pos=1} added (the
+      stored set never enters the limiter; this does, on its order-4
+      members): new at dial 0 against base.
+\item[5c] The 2-D pipe-break decks to step 400, serial:
+      \code{inputs.satjet\_demo2} and \code{inputs.satjet\_demo3} at
+      their defaults and \code{inputs.satjet\_demo3} with the order-4
+      settings of J5 (which include the limiter): new against base.
+\item[5d] J5, one coarse step, serial: new (run f0 above) against base.
+\end{description}
+\begin{enumerate}
+\item Every \code{Cell\_D} file of every plotfile is identical in each
+      comparison.  Falsifier: any file differs.
+\end{enumerate}
+The MPI forms of 5a (XC2D on four ranks), 5c (eight ranks) and 5d
+(sixteen ranks), and the device, are Marc's to run; the commands are in
+the report.
+
+\section{Experiment 6: five coarse steps, and the reference set at dial 1}
+
+\paragraph{Plan (written before the run).}
+\begin{description}[nosep]
+\item[6a] J5 serial from \code{chk\_c101422} to step 1427 (five coarse
+      steps, sixty level-2 stages, the regrid at 1426 included): dial 0
+      without noise and with seed 2; dial 1 without noise and with seeds
+      1 and 2 ($r = 10^{-15}$).  Plotfiles at 1427.
+\item[6b] The reference set with \code{ps\_wp\_mass\_pos=1} at dial 1
+      against the same at dial 0 (5b), and the order-4 pipe-break deck of
+      5c at dial 1 against dial 0: the remedy's effect outside J5,
+      measured with \code{pf3\_diff.py}'s measure where the tool applies
+      and by file comparison otherwise.
+\end{description}
+\begin{enumerate}
+\item 6a, dial 1: the largest difference on level 2 at 1427 between the
+      run without noise and each seed is below $10^{-8}$ of the range in
+      every variable (five times the stages of experiment 4 at a factor
+      two a stage would give $10^{-15}\cdot2^{60}$, which is not small: so
+      this prediction says the growth per stage is well below two on
+      average).  Falsifier: above $10^{-6}$; then the stage dumps of a
+      rerun say whether a switch or smooth growth did it.
+\item 6a, dial 0: seed 2 against no noise is at $10^{-4}$ of the range
+      or more at 1427 (the old rule keeps tripping).  Falsifier: below
+      $10^{-6}$.
+\item 6b: members whose limiter never acts (\code{wp\_pos} counters zero)
+      are bitwise at dial 1; the others differ by less than $10^{-3}$ of
+      the range.  Read with that loose bound; the blowdown tube and the
+      pipe-break deck are the ones expected to move.
+\end{enumerate}
+
+\paragraph{Read of experiment 5 (11 December 2026).}  \textbf{Holds}, every
+comparison, all runs exit 0:
+\begin{description}[nosep]
+\item[5a] new against base: 52 of 52 \code{Cell\_D} files identical (19
+      members, XC2D serial); new against the stored \code{refs/ref}: 36 of
+      36 identical (the fifteen serial members).
+\item[5b] with \code{ps\_wp\_mass\_pos=1}: 52 of 52 identical.  The limiter
+      acts only in the three order-4 tube members (they differ from 5a by
+      up to $8\times10^{-2}$ of the range; the B5, XC2D and ADV2D members
+      are bitwise with and without it).
+\item[5c] \code{demo2}, \code{demo3} at order 2 and \code{demo3} with the
+      order-4 settings, step 400: 3 of 3 files identical each.
+\item[5d] J5 at 1423, the \code{ba5511a1} binary against this branch: 3
+      of 3 identical.
+\end{description}
+
+\paragraph{Read of experiment 6 (11 December 2026).}
+\begin{enumerate}
+\item \textbf{Refuted.}  At 1427, dial 1: seed 1 against no noise is
+      $5\times10^{-4}$ of the range on level 2 (liquid mass, at
+      $(112,116,117)$), seed 2 against no noise $2.8\times10^{-3}$ (liquid
+      energy, at $(134,131,143)$); the means are $10^{-10}$ to $10^{-9}$.
+      The remedy removes the switch of step 1423 and not every switch: over
+      five steps something else trips.
+\item \textbf{Holds}, and says more.  At dial 0 seed 2 against no noise is
+      $5\times10^{-4}$ at 1427, and it is the \emph{same} event as dial 1's
+      seed 1: the same cell, the same figures to three digits in all nine
+      variables.  Likewise dial 1 without noise against dial 0 without
+      noise is, at its largest, the same event as dial 1's seed 2
+      ($2.76\times10^{-3}$ in the liquid energy at $(134,131,143)$).  The
+      events are two-valued: a cell lands on one of two outcomes, and a
+      last bit (or the remedy's $10^{-6}$) chooses.  That is a discrete
+      branch, not growth, and it is not the limiter's (dial 1 has it too).
+\item \textbf{Holds.}  With the limiter on, the B5, XC2D and ADV2D members
+      are bitwise at dial 1 (their $\theta$ is 1 throughout); the three
+      tube members move by $1.3\times10^{-7}$ to $1.2\times10^{-6}$ of the
+      range.  The order-4 pipe-break deck at step 400 moves by
+      $2\times10^{-3}$ of the range (temperature, level 2), which is this
+      deck's known answer to any perturbation (its resolved shear layer
+      carries $10^{-13}$ to $10^{-2}$ in 200 steps).
+\end{enumerate}
+
+\section{Experiment 7: the second switch}
+
+\paragraph{Plan (written before the run).}  Dial 1, from
+\code{chk\_c101422} to 1427, without noise and with seed 1
+($r = 10^{-15}$), each with the stage dump on (every level, every stage).
+Read with \code{sd\_cmp.py}: the first stage at which the largest relative
+difference of a liquid cell leaves the $10^{-11}$ floor, the cell, and
+whether a fall-back flag or a $\theta$ changes side there.
+\begin{enumerate}
+\item The first jump is at a stage where a fall-back flag of the edge
+      reconstruction flips (the admissibility test of an edge's
+      $\alpha_1$ against the vanishing threshold in \code{PS\_recon.H},
+      the coarser switch seen at the traced cell in experiment 2), at or
+      next to the cell that jumps.  Falsifier: the jump comes with no flag
+      flip and no $\theta$ change; then, if the stage is a first stage and
+      the step before ended equal, the work between steps (projection,
+      relaxation, reflux, regrid fill) holds the branch, otherwise the
+      face solve.
+\item The jump is before step 1427 and at a cell holding a liquid trace
+      ($\alpha_1 < 10^{-2}$).  Falsifier: a cell with $\alpha_1$ of order
+      one.
+\end{enumerate}
+
+\paragraph{Read (11 December 2026).}  Both runs exit 0.
+\begin{enumerate}
+\item \textbf{Refuted.}  No fall-back flag flips and no $\theta$ changes
+      side at any of the sixty level-2 stages.  The runs agree to
+      $7\times10^{-12}$ through stage 2 of substep 5692 (the first of
+      coarse step 1424); after stage 3 of 5692, 55 cells differ by more
+      than $10^{-7}$, the largest $1.4\times10^{-4}$ in $\alpha_1$ at
+      $(113,125,134)$ with its liquid mass moved only $3\times10^{-6}$, the
+      rest a line of cells along $x$ beside it at $10^{-5}$ and below.  A
+      second event at stage 2 of 5703: $8.7\times10^{-3}$ at
+      $(112,116,117)$, the cell of experiment 6.
+\item \textbf{Refuted.}  Both cells hold $\alpha_1 \approx 10^{-2}$
+      ($1.27\times10^{-2}$, $1.07\times10^{-2}$): not vanishing traces.
+\end{enumerate}
+A volume fraction that moves at nearly fixed mass, in one cell, between
+the dump of stage 2 and the dump of stage 3, points at the stage
+projection (the pressure relaxation after stage 2), which the dump does
+not see, rather than at a hydro rate.
+
+\section{Experiment 8: the cell of the second switch, traced}
+
+\paragraph{Plan (written before the run).}  Dial 1, to step 1424, without
+noise and with seed 1, the cell trace on level-2 $(113,125,134)$ at 17
+digits.
+\begin{enumerate}
+\item The two traces agree to $10^{-10}$ up to the combined state of stage
+      2 of 5692, and the line after that stage's projection has $\alpha_1$
+      $10^{-4}$ apart: the projection's kernel takes a different branch (an
+      iteration more or less, or a fall-back).  Falsifier: the lines after
+      the projection agree to $10^{-10}$ and the rate of stage 3 differs.
+\end{enumerate}
+
+\paragraph{Read (11 December 2026).}  Both runs exit 0.
+\begin{enumerate}
+\item \textbf{Holds.}  The two traces agree to 15 digits through the
+      resync after stage 2 of 5692.  The stage projection then leaves the
+      cell \emph{unchanged} in the run without noise and moves it in the
+      run with noise: $\alpha_1$ $0.0127074816 \to 0.0127047280$
+      ($2.2\times10^{-4}$), $\rho_1$ $1375.162 \to 1375.460$.  At every
+      other stage of every substep, in both runs, the projection moves
+      this cell by $2\times10^{-4}$ to $9\times10^{-4}$ of $\alpha_1$; the
+      one stage where it does nothing is the odd one.  The kernel
+      (\code{ps\_pressure\_relax\_cell}, \code{hem\_relax\_x3.H}) leaves a
+      cell unchanged when it fails; of its failures only one can turn on a
+      last bit from an input like its neighbours in time: the Newton on
+      $\alpha_1$ not reaching $|P_1 - P_2| < 10^{-10}\max(P_1,P_2)$ (the
+      stage projection's tolerance, \code{ps\_rk\_project\_tol}) within its
+      30 iterations, because the residual stalls at the round-off of the
+      liquid's pressure.  A stalled walk is discarded whole, so the cell
+      keeps its unprojected state: all or nothing, on the last bit.
+\end{enumerate}
+
+\section{Experiment 9: the stalled walk, seen}
+
+\paragraph{Plan (written as the run started; the reading rule is fixed
+here before any output was read).}  The runs of experiment 8 again with
+the kernel's walk trace on (\code{ps\_relax\_trace}, every failing walk
+printed with its cell).
+\begin{enumerate}
+\item In the run without noise the walk of $(113,125,134)$ at stage 2 of
+      5692 is printed as not converged, its residual
+      $|P_1-P_2|/\max(P_1,P_2)$ hovering between $10^{-11}$ and $10^{-8}$
+      over the last iterations; in the run with noise that cell prints no
+      failing walk there.  Falsifier: no failing walk printed for the cell,
+      or a failure of another kind (EOS, slope, entry gate).
+\item Such failures are not rare: more than a hundred not-converged walks
+      in the two coarse steps, all with residuals below $10^{-6}$.
+      Falsifier: a handful, or residuals of order one.
+\end{enumerate}
+
+\paragraph{Read (11 December 2026).}  Both runs exit 0.
+\begin{enumerate}
+\item \textbf{Holds.}  Without noise the cell's walk at stage 2 of 5692
+      prints \code{not converged after 30 iterations}: entry $P_1 =
+      2.12512\times10^{6}$, $P_2 = 2.51194\times10^{6}$; the first step
+      ($-2.758\times10^{-6}$ in $\alpha_1$) and the second
+      ($4.1\times10^{-9}$) bring both pressures to $2.51193\times10^{6}$,
+      and from the third iteration on the step is $\pm4.826\times10^{-15}$,
+      alternating in sign to the thirtieth: two neighbouring states, the
+      residual above $10^{-10}$ at both.  (The liquid's pressure moves
+      $1.4\times10^{11}$\,Pa per unit $\alpha_1$ here, so the tolerance,
+      $2.5\times10^{-4}$\,Pa, is $2\times10^{-15}$ in $\alpha_1$: below
+      what the walk's own arithmetic resolves.)  With noise the cell
+      prints no failing walk.
+\item \textbf{Refuted.}  Not hundreds: two walks end so in the run without
+      noise ($(113,125,134)$ and $(140,123,146)$, the two largest
+      differences of the stage dump of experiment 7) and one in the run
+      with noise ($(147,114,136)$, the dump's largest at stage 2 of 5694),
+      out of some $10^{8}$ walks.  Rare, and each one a cell left
+      unprojected, $10^{-4}$ of $\alpha_1$ off its neighbours in time.
+\end{enumerate}
+\textbf{The second switch} is therefore the stage projection's failure
+exit: \code{hem\_relax\_x3.H}, the end of \code{ps\_pressure\_relax\_cell}
+(``Failed to converge within max\_iter; leave U unchanged''), reached when
+the Newton stalls at round-off under \code{ps\_rk\_project\_tol} $=
+10^{-10}$.
+
+\section{The second remedy: \code{PSAMR.ps\_rk\_project\_stall}}
+
+Default 0, nothing changes.  At a value $s > 0$ the kernel remembers the
+iterate with the smallest $|P_1-P_2|/\max(P_1,P_2)$ it visited, and a walk
+that ends its 30 iterations without meeting the tolerance writes that
+iterate back when its residual is below $s$, instead of leaving the cell
+untouched.  A walk that converges and one that stalls then end within the
+stall's amplitude of each other ($10^{-13}$ of $\alpha_1$ above), so the
+last bit no longer chooses between a projected and an unprojected cell.
+Walks that fail for a reason (no root, no slope, the entry gate, a
+residual that never came near) are discarded as before.  Only the
+average-form projection of the explicit stages passes the bound; the
+point form (\code{ps\_rk\_project\_pt}), the IMEX sweep and the reaction
+step's relaxation (tolerance $10^{-4}$, far above the round-off) are as
+before.  GPU: three more doubles and one comparison per iteration in the
+kernel, which is device code; no new stores.  The device line is Marc's.
+
+\section{Experiment 10: both remedies}
+
+\paragraph{Plan (written before the run).}  Binaries of this branch with
+both dials.  (a) Every comparison of experiment 5 again, both dials at 0,
+against the base.  (b) J5 to 1427 with \code{ps\_wp\_pos\_cont=1} and
+\code{ps\_rk\_project\_stall=1e-6}: without noise, seeds 1 and 2
+($r=10^{-15}$), the stage dump on.  (c) The reference set with the limiter
+on and both dials on against the same with both off.
+\begin{enumerate}
+\item (a) Every file identical.  Falsifier: any differs.
+\item (b) The largest difference at 1427 on level 2 between the run
+      without noise and each seed is below $10^{-8}$ of the range.
+      Falsifier: above $10^{-6}$; the stage dump then names the stage and
+      the cell of a third switch.
+\item (b) No walk of the stage projection is discarded as not converged
+      in these runs.  (Read from a rerun's trace only if 2 fails.)
+\item (c) The members the limiter does not touch are bitwise unless a
+      stalled walk occurs in them; any that move, move by less than
+      $10^{-3}$ of the range.
+\end{enumerate}
+
+\paragraph{Read (11 December 2026).}  Every run exits 0.
+\begin{enumerate}
+\item \textbf{Holds.}  Both dials at 0 against the base: the reference set
+      52 of 52 files identical, and 52 of 52 with the limiter on; the
+      three pipe-break decks at step 400 3 of 3 each; J5 at 1423 3 of 3.
+\item \textbf{Holds.}  With both dials on, at 1427 (five coarse steps,
+      sixty level-2 stages, five regrids) the run without noise and the
+      two seeds differ by at most $4.8\times10^{-11}$ of the range on
+      level 2 (seed 1) and $2.9\times10^{-11}$ (seed 2), $4\times10^{-12}$
+      on level 1, $1\times10^{-12}$ on level 0, the means $10^{-16}$; with
+      both off the same pair of runs stood at $9\times10^{-4}$, with the
+      first remedy alone at $4\times10^{-3}$.  In the stage dumps the
+      largest relative difference of any liquid cell at any of the sixty
+      stages is $6\times10^{-10}$, with no flag flip and no $\theta$
+      change.
+\item Not read (2 holds).
+\item \textbf{Holds.}  The B5, XC2D and ADV2D members are bitwise with both
+      dials on; the three tube members move by $1.3\times10^{-7}$ to
+      $1.2\times10^{-6}$ of the range, all of it the limiter's remedy (they
+      are bitwise the runs with that dial alone: no walk stalls in the
+      reference set).  The order-4 pipe-break deck at step 400 moves
+      $2\times10^{-3}$ of the range, as with the first dial alone.
+\end{enumerate}
+The two remedies' own effect on J5 over the five steps (both on against
+both off, no noise): $7.9\times10^{-5}$ of the range on level 2,
+$2\times10^{-5}$ on level 1, $3\times10^{-6}$ on level 0, means
+$10^{-10}$.
+
+\section{Where this stands}
+
+\begin{itemize}[nosep]
+\item Two switches found, each traced to its line and each removed behind
+      a dial that is bitwise at 0: the positivity limiter's sign tests on
+      a round-off mass flux (\code{ps\_wp\_pos\_cont}), and the stage
+      projection's all-or-nothing exit on a stalled Newton
+      (\code{ps\_rk\_project\_stall}).  With both on, last-bit noise on
+      every stage input of J5 stays at $10^{-11}$ of the range over five
+      coarse steps on the host; with either off it reaches $10^{-4}$ to
+      $10^{-3}$.
+\item Measured on the host only, serial, with planted noise standing in
+      for the device's different rounding.  That the device's own event at
+      1423 is the first switch rests on the noise run reproducing the
+      device's printed digits (experiment 2).  The device runs and the MPI
+      runs are Marc's: \code{\textasciitilde/tmp/mac\_fu33.sh},
+      \code{\textasciitilde/tmp/peart\_fu33.sh}.
+\item Not removed, because nothing tripped them in these sixty stages:
+      the edge reconstruction's admissibility test against the vanishing
+      threshold (\code{PS\_recon.H}; it flips for a difference of
+      $10^{-6}$ of $\alpha_1$, not for a last bit), the relaxation's
+      single-phase skip at $\alpha_k < 5\times10^{-3}$, and the same
+      all-or-nothing exits in the point-form projection and the IMEX
+      sweep.  Five steps do not show what a few thousand would.
+\item The first remedy lets a stage overdraw a phase by at most
+      $\alpha_{\rm vanish}\rho$; the vanishing-phase fold owns that mass.
+\end{itemize}
+
 \end{document}
