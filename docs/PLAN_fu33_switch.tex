@@ -842,6 +842,35 @@ dials do not break the run on the host; the device run to 2000
 (\code{\textasciitilde/tmp/peart\_fu33l.sh}, dials on and off) is the
 test that matters.
 
+\section{J5 to step 2000 on the device}
+
+\paragraph{Plan.}  \code{\textasciitilde/tmp/peart\_fu33l.sh}: J5 on one
+GPU on peart, with the tip binary of the device line, from
+\code{chk\_c101422} to step 2000, first with both dials on, then with
+both off.  Prediction: both runs reach step 2000 with no device refusal
+(\code{PS-DEVFAIL}) and no collapse of the time step.  Falsifier: an
+exit other than 0, a refusal, or the step guard firing.  What the pair
+cannot show: the fall at step 1425 (item 15 of the register) was removed
+by the order-4 edge check of follow-up 31 (8 December), and the device
+has passed that step with these dials off since then.  So a clean run
+with the dials off is expected, and the pair says whether the dials
+break a long device run, not whether they prevent the blow-up.
+
+\paragraph{Read (14 December 2026).}  \textbf{Holds.}  Both runs exit 0
+at step 2000, with no refusal, no collapse line, no abort and no NaN.
+Dials on: time $0.0137145$, smallest step after 1428
+$5.88\times10^{-6}$ (step 1622), $6.64\times10^{-6}$ at 2000.  Dials
+off: time $0.0136835$, smallest step $5.84\times10^{-6}$ (step 1597),
+$5.97\times10^{-6}$ at 2000.  The two runs print the same step at 1428
+to every digit, differ in the ninth digit at 1450 and by 4\% at 1500,
+and stay within $5.8$--$6.8\times10^{-6}$ throughout: the dials' own
+effect ($2.6\times10^{-4}$ of the range at step 1423 on the device)
+grows in the flow as any small difference does, and neither run comes
+near the factor-of-7 fall of the original.  The script's own
+``smallest dt'' line printed the word \emph{with} (it read a regrid
+line); the figures above are from the run logs with those lines
+removed.  No code change.
+
 \section{Where this stands}
 
 \begin{itemize}[nosep]
