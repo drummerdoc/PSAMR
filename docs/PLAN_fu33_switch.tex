@@ -744,6 +744,68 @@ $1.4\times10^{-5}$ on level 0.  The order-4 pipe-break deck at dial 1
 moves 20 of 24 files, as on the host.  The device line on peart is
 running.
 
+\section{The device line on peart}
+
+\paragraph{Plan (written before the run).}  \code{\textasciitilde/tmp/peart\_fu33.sh}:
+two CUDA binaries on one rank that round differently, base
+(\code{54bfea10} with the source of this branch applied for the build)
+and tip (\code{c50c9e02}); J5 from \code{chk\_c101422} to 1423 and to
+1428, each with the dials off and on (\code{ps\_wp\_pos\_cont=1},
+\code{ps\_rk\_project\_stall=1e-6}); the tip with the dials on twice.
+\begin{enumerate}
+\item Dials off, base against tip at 1423: about $10^{-4}$ of the range
+      on level 2, as in follow-up 32.
+\item Dials on, base against tip: below $10^{-9}$ of the range on every
+      level at 1423, below $10^{-6}$ at 1428.  Falsifier: $10^{-4}$ or
+      more, a third switch on the device.
+\item The tip with the dials on reproduces itself bitwise.
+\item No \code{PS-DEVFAIL} line in any run.
+\end{enumerate}
+
+\paragraph{Read (14 December 2026).}  The two builds and the nine runs
+exit 0; every run reaches its step at the same time and step size.
+\begin{enumerate}
+\item \textbf{Holds.}  $2.0\times10^{-4}$ of the range on level 2 (the
+      liquid energy, at (193,93,153), the cell of follow-up 32),
+      $1.1\times10^{-5}$ on level 1, $4.6\times10^{-7}$ on level 0; at
+      1428 $2.9\times10^{-4}$, $7.2\times10^{-5}$, $6.5\times10^{-6}$.
+\item \textbf{Holds.}  At 1423: $1.2\times10^{-12}$ on level 2,
+      $4.4\times10^{-13}$ on level 1, $2.8\times10^{-14}$ on level 0, the
+      means $10^{-17}$ to $10^{-19}$.  At 1428: $9.5\times10^{-12}$,
+      $1.8\times10^{-12}$, $4.8\times10^{-13}$.  These are the sizes, and
+      in part the cells ((51,120,134), (121,120,112) on level 2), of the
+      Mac's noise runs with the dials on: the device's different rounding
+      and the planted noise act alike.
+\item \textbf{Holds.}  0 of 3 files differ.
+\item \textbf{Holds.}  None in any of the nine runs.
+\end{enumerate}
+The dials' own effect on the device at 1423 (the tip, dials off against
+on) is $2.6\times10^{-4}$ of the range on level 2, at (284,196,115), one
+of the places experiment 2 listed as moved by noise with the dials off;
+on the Mac in serial the same comparison was $8\times10^{-6}$.  The
+device's rounding at dial 0 trips that place where the Mac's does not;
+at dial 1 the two device binaries agree to $10^{-12}$ there as
+everywhere.  It is the size of the Mac MPI figure at 1428
+($4.4\times10^{-4}$).
+
+\section{What a negative phase mass meets}
+
+The first remedy lets a stage carry a phase mass slightly below zero,
+where the old rule kept it non-negative.  Read in the code (no run):
+the bound is $\alpha_{\rm vanish}\rho$ from the cell's own $\theta$ plus,
+at each face inside the band, at most the mass the band's flux carries
+in a step, $\alpha_{\rm vanish}\bar\rho$; so a few times
+$\alpha_{\rm vanish}\rho$, not one, in the worst case.  Each explicit
+stage ends in \code{post} (\src{PSAMR_advance.cpp}), which calls the
+fold first, before the mass resync and the stage projection: the first
+reader of the stage state that evaluates the equation of state.  In the
+fold (\src{PS_folds.H}) a phase with $\alpha_k \le \alpha_{\rm vanish}$
+is folded by the vanish rule, and one with finite $\alpha_k$ and
+$m_k \le \rho_{\min}\alpha_k$ (a negative $m_k$ included) by the vacuum
+rule, both into the survivor, conservatively.  So no negative phase mass
+reaches the equation of state.  The IMEX stage calls the same fold
+first.
+
 \section{Where this stands}
 
 \begin{itemize}[nosep]
@@ -759,8 +821,9 @@ running.
       for the device's different rounding.  That the device's own event at
       1423 is the first switch rests on the noise run reproducing the
       device's printed digits (experiment 2).  The MPI line on the Mac
-      holds (previous section); the device line is
-      \code{\textasciitilde/tmp/peart\_fu33.sh}.
+      and the device line on peart hold: with both dials on, two device
+      binaries that round differently agree to $10^{-12}$ of the range
+      over six coarse steps, against $3\times10^{-4}$ with them off.
 \item Not removed, because nothing tripped them in these sixty stages:
       the edge reconstruction's admissibility test against the vanishing
       threshold (\code{PS\_recon.H}; it flips for a difference of
@@ -768,8 +831,9 @@ running.
       single-phase skip at $\alpha_k < 5\times10^{-3}$, and the same
       all-or-nothing exits in the point-form projection and the IMEX
       sweep.  Five steps do not show what a few thousand would.
-\item The first remedy lets a stage overdraw a phase by at most
-      $\alpha_{\rm vanish}\rho$; the vanishing-phase fold owns that mass.
+\item The first remedy lets a stage overdraw a phase by a few times
+      $\alpha_{\rm vanish}\rho$ at most; the fold removes it before any
+      reader that evaluates the equation of state (previous section).
 \end{itemize}
 
 \end{document}
