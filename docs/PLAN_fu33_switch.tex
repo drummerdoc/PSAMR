@@ -825,6 +825,23 @@ stall rule acting somewhere in the set.
 identical to \code{refs/ref}, the battery ``21 identical, 0 changed'',
 the IMEX runs at 0 of the range.  The references stand.
 
+\section{J5 past step 1440 on the Mac}
+
+\paragraph{Plan.}  \code{\textasciitilde/tmp/mac\_fu33l.sh}: J5 on sixteen
+ranks from \code{chk\_c101422} to step 1500 with both dials on.
+Prediction (weak): it reaches 1500 with no abort and no collapse of the
+time step.  Falsifier: an abort, or the step guard firing; the guard
+names the step and the cell.
+
+\paragraph{Read (14 December 2026).}  \textbf{Holds.}  Exit 0 at step
+1500, time 0.0104858; no abort, no collapse line, no NaN; the smallest
+step after 1428 is $5.97\times10^{-6}$ (step 1480), against
+$6.84\times10^{-6}$ at 1428, and $6.45\times10^{-6}$ at 1500.  The
+host passed the event of 1425 before the dials as well, so this says the
+dials do not break the run on the host; the device run to 2000
+(\code{\textasciitilde/tmp/peart\_fu33l.sh}, dials on and off) is the
+test that matters.
+
 \section{Where this stands}
 
 \begin{itemize}[nosep]
