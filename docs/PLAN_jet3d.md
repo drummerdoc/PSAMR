@@ -87,3 +87,40 @@ A device restart of the production binary itself — the same CUDA build, the sa
 **J5 order 4, the device refusal located (7 December 2026).** C1 (device, a plotfile every step) puts the first hot cells in step 1424 under level-0 cells $i = 22$–$24$, $j = 33$–$36$, $k = 22$–$24$; C2 (Mac host, 16 ranks, from `chk_c101422`) passes steps 1424 and 1425 clean. C3, a device replay from `chk_c101422` under the device failure channel (FUTURE_WORK §0 item 13), repeats the original's time steps and stops in step 1424, level-2 substep 5694, after hydro stage 1: ctoprim refused the valid level-2 cell $(96,140,94)$ (under $(24,35,23)$), vapour branch, $\rho_2 = 42.81$ kg/m³, $e_2 = -128\,733$ J/kg, below the branch's coldest reachable state; 25 refusals in all, the rest from the face solves reading the same cell. The cell's low-$i$ neighbour is a coarse-fine ghost filled from level 1. The reaction's five checks in that substep passed, so the bad state was written without an aborting query on it. Next (D1, `docs/PLAN_high_order.tex` follow-up 31): the cell tracer on the device, and a traced replay.
 
 **J5 order 4, the operator located (8 December 2026).** D1 to D3 (`docs/PLAN_high_order.tex` follow-up 31): the event cell's mixture energy is broken in hydro stage 1 of level-2 substep 5693 (112 957 to $-3.4\times10^{13}$ J/kg); the reaction only spreads it and the floor cuts $e_2$ to the refused $-128\,733$ J/kg. The one input that differs from the host is a round-off liquid mass, $8.7\times10^{-20}$ against exactly 0, in the low-$i$ coarse-fine ghost, which carries a liquid energy of $-413$ J/m³ on both (to five digits). Planted in a host replay, it reproduces the device's failure (the stage-1 mixture energy to five digits). D4 named the term: the order-4 reconstruction pairs the neighbours' liquid density (226 kg/m³ at the ghost's edge) with the ghost's own liquid energy ($-3.7\times10^{21}$ J/kg), and the edge test admits it because it is finite. D5, the edge test (`PSAMR.ps_wp_edge_domain=1`, Marc's choice): the device replay passes the event and runs to step 1450 with no refusal (8 Dec); the reference set is bitwise at both dial values. The residue also occurs on the host (audit, `docs/AUDIT_fu31.md`); the ghost remedy and the dial's default are Marc's. FUTURE_WORK §0 item 15.
+
+## 8. J5: the order-2 against order-4 comparison (planned 14 December 2026, Marc's word)
+
+**What there is.** Order 2: `demo3_3d_L4_m6_o2` on peart, complete to 55 ms (level-0 step 7143), a plotfile every 10 steps (716 of them, 7.7 µs per step on average, so a plotfile every 77 µs). Order 4, in three pieces of code:
+
+| Steps | Where | Code | Plotfiles |
+|---|---|---|---|
+| 0 to 1400 | `demo3_3d_L4_m6_o4_gpu_full` (if its plotfiles are still there) | the original, before follow-up 31's edge check (`ps_wp_edge_domain`, default 1 since then) and follow-up 33's dials | every 10 steps |
+| 1422 to 2000 | `demo3_3d_L4_m6_o4_g33l`, `plt_on*` | `c50c9e02`, dials on on the command line | every 100 steps |
+| 2000 to 55 ms | `demo3_3d_L4_m6_o4_g33r`, `plt_r*` (running) | the same binary and settings | every 500 steps |
+
+Before step 1425 the original run is clean (the event at 1425 came from a round-off ghost, follow-up 31), so its plotfiles stand as order-4 results; the change of code at 1422 is recorded beside every pair it touches.
+
+**Pairing.** Each order-4 plotfile is paired with the order-2 plotfile nearest in time, at most 39 µs away, and the gap is printed with the pair. Nothing is interpolated. The jet head moves at most a few hundred m/s, so 39 µs is at most about 1 cm, under one base cell (1.56 cm): small against the tolerance of prediction (3) below.
+
+**What is measured, per pair.** All from the finest level covering the place measured (level 2, cells of 3.9 mm; the jet radius 0.05 m is 13 such cells), read only where needed (the probe lines and the boxes they cross), not the whole level:
+
+1. *Head position*: the largest $x$ on the axis ($y = z = 0.5$) at which the axial velocity exceeds 5 % of its maximum along the axis.
+2. *Axis pressure gradient*: the largest $|\partial P/\partial x|$ along the axis.
+3. *Shear-layer thickness*: at $x = 0.25$, $0.5$ and $1.0$ m (each station used only once the head has passed it), the radial distance between 90 % and 10 % of the centreline axial velocity on the $y$ line through the axis, in level-2 cells; the same on the $z$ line as a check of symmetry.
+4. *Liquid state*: the minimum and maximum liquid energy $e_1$ over the cells where the liquid is Independent ($\alpha_1 > 0.02$) on the finest level; trace cells are left out, their energy slot being carried and never read (section 6, the correction of 30 November).
+5. *Inventory*: the liquid mass $\int \alpha_1 \rho_1 \, dV$ over the domain.
+6. *Cost*: the wall time per level-0 step and the cell-updates summed over the levels, from the run logs.
+
+**The measures' own floor.** At steps 1500 to 2000 the order-4 run exists twice, dials on (`plt_on`) and dials off (`plt_off`), the same scheme up to round-off amplified by the flow (their time steps differ by 4 % at step 1500). Measures 1 to 5 on that pair give the noise floor: a difference between the orders counts only where it is larger than the on/off difference at the same step. The script is checked first on an order-2 plotfile against itself (every difference 0).
+
+**Predictions.** (Prediction (2) of section 7, a complete order-4 run in 50 to 80 hours, already failed as first launched; the restart is the second attempt.)
+
+- (a) The order-4 restart reaches 55 ms with no device failure and no time-step collapse, its liquid energy on its branch: measure 4 for the Independent liquid above $-220$ kJ/kg at every order-4 plotfile, as for order 2.
+- (b) Head: the two orders' heads within 3 base cells (4.7 cm) of each other at every pair (section 7's "a few base cells").
+- (c) Sharpness: at every station and time where both shear layers are resolved (thicker than 2 level-2 cells in both runs), the order-4 shear layer is thinner, and the order-4 axis pressure gradient is the larger, each by more than the on/off floor.
+- (d) Inventory: the two liquid masses within 10 % at every pair; a bigger difference is a finding to read, not a failure.
+- (e) Cost: order 4 at most 60 s per level-0 step on the device (section 7's falsifier), and between 2 and 4 times order 2's time per step from the same logs.
+
+**Falsifiers.** (a) a device failure, a collapse, or an Independent liquid below $-220$ kJ/kg; (b) heads more than 3 base cells apart at any pair; (c) the order-4 layer thicker, or its gradient smaller, beyond the floor at most stations and times (one or two exceptions near the head, where the layer is still forming, are noted and not counted); (e) order 4 above 60 s per step. What the sharper jet buys beyond these is Marc's to read from the pictures.
+
+**How.** A new script, `Exec/CO2_PipeBreak/j5_compare.py`, built on `pf3d.py`'s reader with level and region selection added. It runs on peart, where the plotfiles are, and takes a list of order-4 plotfiles, finds each one's order-2 partner by time, and prints one line per pair: the times and gap, measures 1 to 5 for each order, and the on/off floor where one exists. First on the plotfiles already on disk (steps up to 2000, about 13.7 ms), then again as the restart writes. GPU implications: none; it is post-processing on plotfiles. Disk: the order-2 plotfiles stay until the pairs are chosen; then all but the paired ones and every 100th can go (about 300 GB).
