@@ -48,7 +48,8 @@ struct PsPressureRelaxParams {
     //  physically.  Default off, bit-identical to today's barrier.
     bool   sat_barrier = false;
     double sat_margin  = 0.5;
-    //  PSAMR.ps_rk_project_stall (0; follow-up 33, the stage projection's
+    //  PSAMR.ps_rk_project_stall (default 1e-6 since 14 December 2026, set
+    //  by the caller; the struct default 0 is off; follow-up 33, the stage projection's
     //  own): > 0 = a walk that ends its max_iter iterations without meeting
     //  tol_P_rel is not discarded when the smallest residual it visited is
     //  below this bound: that iterate is written back.  A tolerance at the

@@ -761,7 +761,7 @@ PS_umeth(const Box& bx,
     };
     const int wp_mass_pos = ps_wp_mass_pos_cached();
 
-    // PSAMR.ps_wp_pos_cont (0): under ps_wp_mass_pos, 1 = the continuous
+    // PSAMR.ps_wp_pos_cont (1 since 14 December 2026, Marc): under ps_wp_mass_pos, 1 = the continuous
     // form of the limiter (docs/PLAN_fu33_switch.pdf, follow-up 33).
     // (a) theta = min(1, max(0, m + m_tol) / need), m_tol = alpha_vanish
     // times the cell's mixture density (the phase mass the vanish fold
@@ -777,7 +777,7 @@ PS_umeth(const Box& bx,
     // sign turned the face's phase-energy fluctuations on or off (the
     // amplifier of last-bit differences found on J5).
     static const int wp_pos_cont = []() -> int {
-        const int v = ps_dial_int("ps_wp_pos_cont", 0);
+        const int v = ps_dial_int("ps_wp_pos_cont", 1);
         if (v != 0 && v != 1) { amrex::Abort("PSAMR.ps_wp_pos_cont must be 0 or 1"); }
         return v; }();
 

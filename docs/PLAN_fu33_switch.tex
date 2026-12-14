@@ -806,6 +806,25 @@ rule, both into the survivor, conservatively.  So no negative phase mass
 reaches the equation of state.  The IMEX stage calls the same fold
 first.
 
+\section{The decision}
+
+\paragraph{Marc, 14 December 2026.}  The branch is brought into
+\code{high-order} (a fast-forward, the source that of \code{c50c9e02},
+the source every proof above ran); \code{ps\_wp\_pos\_cont} default 1,
+\code{ps\_rk\_project\_stall} default $10^{-6}$; the open items in
+\code{docs/FUTURE\_WORK.md} item 16.
+
+\paragraph{Prediction (written before the run).}  The 22-run reference
+set and the battery at the new defaults are bitwise against
+\code{refs/ref}, so nothing is re-recorded: the first dial is inert
+unless \code{ps\_wp\_mass\_pos=1}, which no member sets, and no walk
+stalls in the set (experiment 10).  Falsifier: any plotfile differs; a
+stall rule acting somewhere in the set.
+
+\paragraph{Read.}  \textbf{Holds.}  Every run exits 0; every plotfile
+identical to \code{refs/ref}, the battery ``21 identical, 0 changed'',
+the IMEX runs at 0 of the range.  The references stand.
+
 \section{Where this stands}
 
 \begin{itemize}[nosep]

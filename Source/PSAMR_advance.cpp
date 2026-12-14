@@ -189,7 +189,7 @@ PSAMR::PSAMR_advance (Real time,
             amrex::Abort("PSAMR.ps_rk_project_tol must lie in (0, 1)");
         }
         return v; }();
-    //   PSAMR.ps_rk_project_stall (0): > 0 = the stage projection keeps
+    //   PSAMR.ps_rk_project_stall (1e-6 since 14 December 2026, Marc): > 0 = the stage projection keeps
     //     the best iterate of a walk that ends its 30 iterations without
     //     meeting ps_rk_project_tol, when that iterate's residual is below
     //     this bound, instead of leaving the cell unprojected (follow-up
@@ -199,7 +199,7 @@ PSAMR::PSAMR_advance (Real time,
     //     explicit stages only; the point form and the IMEX sweep are as
     //     before.  docs/PLAN_fu33_switch.pdf.
     static const amrex::Real ps_rk_project_stall_cached = []() -> amrex::Real {
-        const amrex::Real v = ps_dial_real("ps_rk_project_stall", amrex::Real(0.0));
+        const amrex::Real v = ps_dial_real("ps_rk_project_stall", amrex::Real(1.0e-6));
         if (v < amrex::Real(0.0) || v >= amrex::Real(1.0)) {
             amrex::Abort("PSAMR.ps_rk_project_stall must lie in [0, 1)");
         }
