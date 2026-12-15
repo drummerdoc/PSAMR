@@ -147,3 +147,25 @@ Before step 1425 the original run is clean (the event at 1425 came from a round-
 - Order 4 against the new order-2 run: every difference of the first two passes again, to the digit in most places: the head trails by 4 to 11 base cells (950 to 1400) and 8 to 17 (1500 to 2000), the gradient 1.7 to 3.2 times steeper at $x \approx 0.14$ against $0.15$, the shear layer at 0.25 m thicker by 0 to 1.3 cells, the inventory within 1.1 %; the new order-2 run makes no vapour-density or near-critical "liquid".
 
 So both falsifiers of the plan above fire on the side of the order: the head lag, the moved near-orifice shock and the vapour-density liquid belong to the order-4 path, not to the splitting, the projection or the code between the two builds. "The order-4 path" here is the six settings that come with it (`ps_wp_order=4`, `rk_order=3`, `ps_x3f_order=2`, `do_mol=1`, `cf_interp=quartic_limited`, `ps_wp_mass_pos=1`); these runs do not say which of them does it. Which jet is closer to the converged one is not shown by either: that needs a finer grid. No code change.
+
+## 9. J5: which of the order-4 settings moves the jet (planned 15 December 2026, Marc's word)
+
+Section 8 put the head lag, the moved near-orifice shock and the vapour-density liquid on the order-4 path: six settings switched together. How they hang together, from `docs/RUNNING.md` and the code: `ps_wp_order=4` needs `do_mol=1` (it aborts otherwise); `rk_order=3` needs `do_mol=1`; `ps_wp_mass_pos` acts only under `ps_wp_order=4`; `ps_x3f_order` (the relaxation sub-step: 1 backward Euler, 2 two-stage SDIRK) and `cf_interp` stand alone. The deck's CFL (0.3) is within the bound of every combination.
+
+**Runs.** Five runs from step 0 to 10.5 ms (order 2's step 1320, where order 4 trails by 8 base cells), on peart with the order-4 run's binary (`c50c9e02`), every other setting as in the order-2 rerun of section 8 (`demo3_3d_L4_m6_o2_same`, called *base* below), a plotfile every 20 steps (at most 80 µs between a pair, about one base cell of head travel), a checkpoint every 250, launched detached, one after another in a single queue beside the running order-4 restart. Four switch one setting of the order-4 path on in base; the fifth switches one off in the order-4 path:
+
+| Run | Change | Alone on the GPU |
+|---|---|---|
+| R1 | base + `cf_interp=quartic_limited` | about 1.7 h |
+| R2 | base + `ps_x3f_order=2` | about 1.7 h |
+| R3 | base + `do_mol=1` (Heun, `rk_order=2`) | about 2 to 3 h |
+| R4 | base + `do_mol=1 rk_order=3` | about 2.5 to 4 h |
+| R5 | the order-4 path with `ps_wp_mass_pos=0` | about 6.5 h |
+
+Beside the order-4 restart each takes up to twice as long: the queue is about a day. Disk: about 70 plotfiles of 0.5 GB per order-2 run and 80 for R5, about 180 GB in all, removed once read.
+
+**Measures.** `j5_compare.py pairs` of each run against base at every 200th step (and R5 against the order-4 plotfiles at the same times where they exist), the floor being section 8's: base against the old order-2 run moved the head by 0 cells and the gradient by under 5 %.
+
+**Predictions.** (1) R1 to R4: each head within 3 base cells of base's at every pair, the axis gradient within 20 % of base's, no vapour-density or near-critical liquid (no Independent liquid below 900 kg/m³): none of the four settings alone moves the order-2 jet. The reading if this holds: the lag and the shock are the order-4 reconstruction's (`ps_wp_order=4`), the only setting not switched alone, since it cannot run without `do_mol=1`. (2) R5: the head and gradient within 3 cells and 20 % of the order-4 run's (the limiter acts on a few trace cells, not the jet), but the vapour-density liquid changes: either it goes (the limiter makes it) or it stays and the run fails as J4 did (the reconstruction makes it and the limiter was holding it). Falsifiers: (1) any of R1 to R4 moving the head by more than 3 cells toward order 4's, or making liquid below 900 kg/m³, names that setting as a cause; (2) R5's head more than 3 cells from order 4's names the limiter as part of the lag.
+
+GPU implications: none for the code; the runs share the one GPU with the order-4 restart (memory 24 GB each of 98).
