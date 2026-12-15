@@ -250,6 +250,9 @@ def pairs(argv):
     dxb = None
     for p in o4:
         t4 = Plt(p).t
+        if t4 <= 0.0:
+            print('SKIP %s: time 0, nothing to measure' % os.path.basename(p.rstrip('/')))
+            continue
         t2, p2 = min(T2, key=lambda z: abs(z[0] - t4))
         print('PAIR %s (o4)  %s (o2)  gap %.2e s' % (os.path.basename(p.rstrip('/')), os.path.basename(p2), abs(t2 - t4)))
         A, B = measures(p), measures(p2)
@@ -263,7 +266,7 @@ def pairs(argv):
             report('off', C)
         d = lambda k: abs(A[k] - C[k]) if C else np.nan
         print('    diff  head o4-o2 %+.4f m = %+.2f base cells (floor %.4f)   dPdx o4/o2 %.3f (floor %.3f)   inv (o4-o2)/o2 %+.3e (floor %.1e)'
-              % (A['head'] - B['head'], (A['head'] - B['head']) / dxb, d('head'), A['dPdx'] / B['dPdx'],
+              % (A['head'] - B['head'], (A['head'] - B['head']) / dxb, d('head'), A['dPdx'] / B['dPdx'] if B['dPdx'] > 0 else np.nan,
                  (abs(A['dPdx'] - C['dPdx']) / A['dPdx']) if C else np.nan, (A['inv'] - B['inv']) / B['inv'],
                  (abs(A['inv'] - C['inv']) / A['inv']) if C else np.nan))
         for xs in SHEAR_X:
