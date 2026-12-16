@@ -531,3 +531,41 @@ GPU implications: none (post-processing; the reruns used the existing device bin
   - The remaining candidates are the in-cell exchange term (C1) and the unbounded phase energy at the faces (C2), together with the RK3 stage loop (C4), which the existing runs cannot separate from C2. Plan E2 (the frame and standing-shock tests) and E3 (the bisection) separate them.
 
 GPU implications: none (existing device binary; post-processing).
+
+**E2, read (16 December 2026; Mac, serial llvm, `CO2_ADV2D` binary of 14 December, which `make` finds current).**
+- (a) **The frame sweep.**
+  - Set-up: P5's field (a liquid trace at $\alpha_1 = 0.004 \pm 0.006$, cut at $10^{-6}$, uniform $T_1 = 250$ K; vapour at 280 K; 2 MPa with a +50 % Gaussian pulse; periodic, $64^2$; no relaxation; CFL 0.3), carried at 0, 141, 283 and 424 m/s for 5 ms, in two forms: "1-D" (`prob.oned=1`, liquid striped in $x$, carried along $x$) and 2-D (liquid in spots, carried along the diagonal). **Correction, found while tracing:** `prob.oned` removes the $y$-variation of the liquid only. The pressure pulse is radial whatever `oned` is set to (`Exec/CO2_ADV2D/prob.H:77`). So the "1-D" runs are striped liquid in a 2-D acoustic field: the rows start 33 % apart in pressure and drift apart in $\alpha_1$ and $e_1$. Neither form is one-dimensional.
+  - Settings: o1 (`ps_wp_order=1`, RK3), R3, R4, base and R5, as in section 9.
+  - Measure: the spread (highest minus lowest) of the trace's $e_1$ at 5 ms, in kJ/kg. The scripts are kept as `imex_scratch_backup/e2a_run.sh` and `e2a_rd.py`.
+
+  | Setting | Striped ("1-D") at 0 / 141 / 283 / 424 m/s | Spotted (2-D) at 0 / 141 / 283 / 424 m/s |
+  |---|---|---|
+  | o1 (first order, RK3) | 1.1 / 0.5 / 0.3 / 0.9 | 1.1 / 0.5 / 0.3 / 0.4 |
+  | R3 (order 2, MOL, RK2) | 2.1 / 2.8 / 2.5 / 1.6 | 2.2 / 1.7 / 1.4 / 1.1 |
+  | R4 (order 2, MOL, RK3) | 3.4 / 7.3 / 8.3 / 10.4 | 3.2 / 5.0 / 7.2 / 7.1 |
+  | base (order 2, single step) | 2.6 / 6.6 / 10.9 / 13.3 | 2.5 / 3.1 / 5.5 / 21.2 |
+  | R5 (order 4, RK3) | 2.3 / 9.1 / 31.6 / **99.1** | 2.2 / 4.0 / 27.4 / 54.9 |
+
+  The mass-weighted mean is kept in every run, to 0.2 kJ/kg or better. R5's lowest value at 424 m/s in the striped form is $-229$ kJ/kg, below the triple-point liquid, from a uniform start of $-162$.
+- **Predictions.**
+  - Holds: the spread grows with the speed for R5 (faster than in proportion: 9, 32, 99) and stays near zero for o1, in 1-D as in 2-D.
+  - The falsifier is not tested. No run here was one-dimensional (see the correction above), so a purely 2-D transport effect is not excluded. Planning check P1 had found true 1-D Riemann cases with the 1-D binary clean in every setting.
+  - Holds only at 283 and 424 m/s: "R5's spread exceeds R4's at every speed". At 0 and at 141 m/s in 2-D, R4's is the larger.
+- **The time stepping and the faces, separated** (prediction stated before running: if RK3 causes it, order 4 with RK2 has a spread near R3's, 3 kJ/kg or less). In the striped form at 424 m/s:
+
+  | Faces | RK2 | RK3 |
+  |---|---|---|
+  | Order 2 | 1.6 (R3) | 10.4 (R4) |
+  | Order 4 | 42.9 | 99.1 (R5) |
+
+  - **The prediction is refuted.** Both causes act and they compound: the order-4 faces raise the spread 27 times under RK2, and RK3 raises it 6 times on order-2 faces and 2.3 times on order-4 faces.
+  - The relaxation sub-step's order does nothing here: R5 with `ps_x3f_order=1` gives 99.1, but the relaxation is off in this deck.
+  - `ps_wp_order=3` does not exist (abort), so there is no rung between.
+- **Read.**
+  - The phase split of the liquid's energy depends on the frame. It is made by the order-4 faces and amplified by RK3, and it grows faster than the speed.
+  - It is absent at first order and on order-2 faces with RK2. That is the same ranking as the jet: R3 clean, R4 part, R5 most.
+  - Base (the single-step method) shows it too, at 13 to 21 kJ/kg, and base is clean in the jet. So the jet's net loss needs more than this mean-keeping spread. What turns spread into loss is open. The plan's hypothesis is a fixed sign tied to the jet's structure, together with the gate below 0.01 that repairs only one side.
+  - The striped case at 424 m/s is a carrier that takes seconds: a field that starts uniform and goes below the triple point by 5 ms. It is the bed on which to name the operator with the existing tracer.
+- **(b) The standing shock: not run.** `CO2_RiemannSuite`'s problem keys hold a left state, a right state and one trace level (`prob_parm.H:47-63`), not a second contact. The test needs an addition to that deck's `prob.H`, which is a code change and Marc's.
+
+GPU implications: none (host runs, no code change).
