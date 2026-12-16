@@ -201,3 +201,45 @@ Mass in the domain within 2.4e-3 of base for R1 to R4 and 2e-2 for R5, most of i
 - New, not yet looked at: without the limiter, R5's coldest Independent liquid sits at 1230 to 1320 kg/m³ in cells whose mixture temperature is 290 to 427 K and pressure 3 to 5 MPa, and at two plotfiles near-critical density (457 and 514 kg/m³) as in the order-4 run's later times. Base never has it. Cost: RK3 is 1.8 times RK2 on the same reconstruction (three stages against two, and a smaller step), and R5 is 3.4 times R1, matching section 8's 3.3.
 
 GPU implications: none; no code change.
+
+## 10. J5: the "hot dense liquid" of order 4, surveyed (16 December 2026, Marc's word)
+
+Sections 8 and 9 called the coldest Independent liquid of the order-4 runs a "dense hot liquid" (ρ1 1230 to 1320 kg/m³, $e_1 \approx -230$ kJ/kg, mixture temperature 290 to 430 K, 3 to 5 MPa). Read-only survey of the plotfiles; no runs. Two new scripts:
+- `Exec/CO2_PipeBreak/liq_dump.py`: every Independent-liquid cell ($\alpha_1 > 0.02$, uncovered, every level) with its phase densities and energies.
+- `Exec/CO2_PipeBreak/liq_xmass.py`: all liquid mass ($\sum \alpha_1\rho_1\,dV$) in bins of $x$, split by $\alpha_1$.
+
+Each phase is then inverted on its own branch with the solver's PR equation of state (`Exec/EOS_Surrogate/pr_eval re 1|2`). Nine plotfiles are surveyed: base, R1, R3, R4, R5 at 10.5 ms; the original order-4 run at 9.8 ms; order 4 and order 2 at 23.4 and 36.2 ms. One reference point: PR's saturated liquid at the triple point is 1230 kg/m³ at $e = -225$ kJ/kg.
+
+**What the cells are.**
+- **Cold, not hot.** On its own branch the liquid in these cells is at 233 to 245 K. The 290 to 430 K is the mixture temperature, which at $\alpha_1 \approx 0.02$ is the vapour's: the vapour has been heated by a shock above the 280 K of the reservoir and the ambient.
+- **Reachable states.** Every liquid cell has a root on its branch, and its pressure equals the mixture pressure (2.9 MPa median).
+  - Saturated liquid at 240 K is 1124 kg/m³, so these cells are slightly compressed liquid.
+  - At most 9 cells per plotfile are below the triple point.
+  - The exception is the original run (older code), which also has 1209 cells with no liquid root. These are section 8's vapour-density "liquid": the mass limiter's product, which the later code removes (section 9, R5).
+- **Few and in one place.** There are 195 to 263 cells with ρ1 > 1100 kg/m³ in R5 and in every order-4 plotfile, and 35 in R4. Base, R1, R3 and order 2 at 36 ms have none.
+  - All of them are at $x = 0.36$ to $0.54$ m and $r < 0.08$ m (the jet radius is 0.05 m), with $\alpha_1 = 0.021$ to $0.032$: traces just over the Independent threshold.
+  - Order 2's liquid is nowhere colder than 255 K (1st percentile). The order-4 path's liquid matches order 2's up to $x = 0.36$ m and then cools to 233 to 245 K in this one region.
+
+**Where order 4's liquid goes.**
+- **The liquid core ends at 0.45 m.**
+  - Order 2 keeps cells with $\alpha_1 > 0.02$ along the whole jet: 0.27 kg in them at 10.5 ms, about half of it beyond 0.54 m.
+  - In R5 and in order 4 at 10.5, 23.4 and 36.2 ms the $\alpha_1 > 0.02$ cells stop at $x \approx 0.45$ m (0.12 kg in them).
+  - R4 sits between: 0.23 kg, thinning beyond 0.8 m.
+  - So the order-4 path has half as many Independent-liquid cells (83 000 against 200 000), and the cold dense cells are the last ones before the core ends.
+- **No liquid is lost.**
+  - The liquid mass in the domain agrees within 0.5 % at 10.5 ms (base 0.900 kg, R5 0.895) and 1.5 % at 36 ms (3.15 against 3.11).
+  - Beyond 0.45 m the order-4 path carries the same liquid at $\alpha_1$ between $10^{-6}$ and 0.02: spread thinner, not evaporated.
+  - At 36 ms order 4 holds more of it at 1.5 to 2 m and less at 3 to 4 m, the head lag again.
+
+**Read.**
+- The "hot dense liquid" is cold trace liquid, near its triple point, inside shock-heated vapour, at the downstream end of the order-4 liquid core. It is a reachable state of the model, not a broken one.
+- The $-220$ kJ/kg bar of section 8 (a) fails on it because order 4's liquid cools nearer the triple point than order 2's ever does.
+- It is not the mass limiter's: R5 has it.
+- It comes with the order-4 reconstruction, which shortens the dense liquid core and spreads its liquid thinner. RK3 gives a small part of it (R4).
+- **Not shown:**
+  - why that liquid cools 10 to 20 K below order 2's coldest;
+  - what the vapour does where the core ends (a shock at 0.4 m on the axis is suggested by the pressure, 2.9 MPa against 2.0 ambient, but not measured);
+  - which spreading is nearer the converged answer.
+- **Wording corrected.** Section 8's "the dense hot liquid is present with or without the limiter" and section 9's "dense liquid at 290 to 427 K" should read: cold (233 to 245 K) dense trace liquid in vapour at 290 to 427 K.
+
+No code change. GPU implications: none.
