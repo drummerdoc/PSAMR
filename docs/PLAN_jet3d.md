@@ -504,3 +504,30 @@ Two runs to 10.5 ms from step 0, on the deck and overrides of section 9, same bi
   - About 35 minutes on peart.
 
 GPU implications: none (post-processing; the reruns used the existing device binary).
+
+**The gate test, read (16 December 2026; peart, `demo3_3d_L4_m6_e0b/R5g`, 2 ms in 22 minutes).** R5 from step 0 with `PSAMR.ps_alpha_cond=1e-2`, which puts the relaxation gate's band edge at 0.005. Read with a new script, `Exec/CO2_PipeBreak/alpha_hist.py`: liquid mass by $\alpha_1$ band, and the share of it with $e_1 < -160$ kJ/kg. At 2 ms:
+
+| $\alpha_1$ band | R5, gate at 0.01: share bad | R5g, gate at 0.005: share bad |
+|---|---|---|
+| $10^{-3}$ to 0.0045 | 0.07 % | 3.1 % |
+| **0.0045 to 0.005** | 0.06 % | **20.4 %** |
+| 0.005 to 0.0055 | 0.06 % | 7.4 % |
+| 0.0055 to 0.009 | 0.39 % | 1.9 % |
+| 0.009 to 0.0095 | 1.0 % | 0.6 % |
+| **0.0095 to 0.01** | **7.0 %** | 0.6 % |
+| 0.01 to 0.02 | 0.26 % at most | 0.45 % at most |
+| above 0.02 | 0 | 0 |
+| All bad mass | $1.95\times10^{-4}$ kg | $7.3\times10^{-4}$ kg |
+
+**Read.**
+- **The prediction holds.** The bad mass moves with the gate, to just below its new edge, and the band just below the old edge is repaired (7.0 % down to 0.6 %). The gate does not make the error; it marks where the error is left alone. The first cells are again interior to level 2 (0 % within 4 cells of a coarse-fine edge) at $r \approx 0.1$ m.
+- **New, not predicted.** With the thresholds lowered there is 3.7 times as much bad mass, and the first cell below $-160$ kJ/kg comes slightly earlier (1.15 against 1.24 ms). This dial also moves the Independent threshold from 0.02 to 0.01. Two readings, not decided:
+  - The generator acts more strongly on liquid that is now classed Independent between 0.01 and 0.02, or on liquid at the regime edge.
+  - More of the trace liquid in the expansion sits in the unrelaxed range for longer.
+  Either way the generator is not cured by relaxing more of the liquid.
+- **Where this leaves the search.**
+  - The order-4 path makes the error in the interior of the finest level, in the strong expansion at the jet's outer edge, on trace liquid.
+  - Relaxation repairs it wherever it acts.
+  - The remaining candidates are the in-cell exchange term (C1) and the unbounded phase energy at the faces (C2), together with the RK3 stage loop (C4), which the existing runs cannot separate from C2. Plan E2 (the frame and standing-shock tests) and E3 (the bisection) separate them.
+
+GPU implications: none (existing device binary; post-processing).
