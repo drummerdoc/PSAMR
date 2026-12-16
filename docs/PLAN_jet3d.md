@@ -470,3 +470,37 @@ Two runs to 10.5 ms from step 0, on the deck and overrides of section 9, same bi
 - Why the liquid's energy falls rather than scatters. J4b saw both tails grow (minimum $-462$, maximum $+75$ kJ/kg at step 450) with the mean moving down. The sign is argued in C1 from the structure of the jet, not measured.
 - The Mac binaries used in 12.2 predate the fu33 defaults (2-D jet binary) or sit within minutes of them (1-D and advection binaries); R5 and o4 agreed to the printed digits everywhere, so the limiter's form did not enter, but E1 repeats P6 on a current build.
 - Line numbers are those of the tip `ae7425d1` and move with any edit.
+
+**E0, read (16 December 2026; peart).**
+- (a) **The limiter, at equal time.** The original order-4 run (code `319c29fa`, limiter on, 9.8 ms) against R5 (`c50c9e02`, limiter off, 10.5 ms), with `phase_energy.py` and `pr_eval`:
+
+  | | Original order 4 (limiter on) | R5 (limiter off) |
+  |---|---|---|
+  | Mean liquid $e_1$ | $-272$ kJ/kg | $-281$ kJ/kg |
+  | Liquid mass below $-225$ kJ/kg | 72.5 % | 75.6 % |
+  | Below the triple point | 76 % | 66 % |
+  | No liquid root | 0.7 % | 13 % |
+
+  The energy defect is the same. The limiter keeps the trace liquid denser (mass-weighted 1273 against 1132 kg/m³), which is why fewer of its cells have no root. Prediction (a) holds: the limiter is not the generator, and section 11's 81 % rootless at 55 ms is the defect's growth over time, not the limiter's.
+- (b) **Where the bad cells are born.** R5 and R4 were rerun from step 0 to 2 ms (`demo3_3d_L4_m6_e0b`, a plotfile every 10 steps, both on the GPU together, 33 minutes). A new script, `Exec/CO2_PipeBreak/bad_trace.py`, lists cells with $\alpha_1 > 10^{-6}$ and $e_1$ below a bar, by level, with their distance in cells to a coarse-fine edge on either side.
+  - **R5 (order-4 path).**
+    - First $e_1 < -160$ kJ/kg at 1.24 ms; first $< -225$ at 1.57 ms; 32 cells below $-225$ by 2 ms, 358 below $-160$.
+    - All on level 2. At every plotfile **none of them lies within 4 cells of a coarse-fine edge**: every one is 8 or more cells from any edge, on both sides.
+    - They sit at $x = 0.09$ to $0.14$ m and $r = 0.09$ to $0.15$ m, off the axis at the outer edge of the expanding jet (nominal radius 0.05 m), in a strong expansion ($\partial P/\partial x = -4\times10^6$ to $-2.6\times10^7$ Pa/m).
+    - **By liquid fraction, the bad mass sits just below $\alpha_1 = 0.01$.** At 2 ms, 62 % of it is at $\alpha_1 = 0.0095$ to $0.01$. In that band 7 % of all liquid mass is bad; from 0.011 to 0.02 it is 0.04 %; above 0.02, none. $\alpha_1 = 0.01 = \tfrac12\,\alpha_\text{cond}$ is the relaxation gate's band edge (`ps_presence_relax_gate`, `PS_relax.H:122`): below it a liquid is never relaxed toward the vapour's temperature, so nothing repairs its energy there.
+  - **R4.**
+    - First $e_1 < -160$ at 0.83 ms; first $< -225$ at 1.08 ms.
+    - Its bad cells are a different population: all at $\alpha_1 < 10^{-3}$ (most $10^{-6}$ to $10^{-4}$), $3\times10^{-6}$ kg in all at 2 ms against R5's $2\times10^{-4}$, at $x = 0.03$ to $0.1$ m.
+    - Their share within 4 cells of a coarse-fine edge swings from 0 to 95 % between plotfiles, so neither falsifier applies.
+    - Section 9's R4 at 10.5 ms (25 % of liquid mass below $-225$) has grown from something other than these specks, or from them later; 2 ms does not show which.
+- **Read.**
+  - For the order-4 path, prediction (b)'s C1/C2 branch holds: the first bad cells are in the interior of the finest level, where the pressure falls steeply.
+  - The coarse-fine path (C3) is refuted as the origin by its own falsifier (0 % within 4 cells, under the 20 % bar).
+  - Not on the axis as J4b's worst cell was, but at $r \approx 0.1$ m.
+  - **New lead.** The bad liquid collects just under the relaxation gate's edge. That fits a generator acting on all trace liquid in the expansion, repaired by relaxation at $\alpha_1 \ge 0.01$ and left alone just below it. The gate stores the error; it does not make it.
+- **A cheap test of that reading, with an existing dial (not yet run).** R5 to 2 ms with `PSAMR.ps_alpha_cond=1e-2`, which moves the gate's edge to 0.005. It also moves the Independent threshold from 0.02 to 0.01 (the corridor below it, the floors, `j5_compare`'s liquid), so the test reads only the position of the bad mass, not the jet.
+  - Prediction: the bad mass moves to just below 0.005, and the cells between 0.005 and 0.01 are repaired.
+  - Falsifier: the bad mass stays at 0.0095 to 0.01, which would make that band special for another reason (a reconstruction or projection threshold).
+  - About 35 minutes on peart.
+
+GPU implications: none (post-processing; the reruns used the existing device binary).
