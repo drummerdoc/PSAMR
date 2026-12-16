@@ -65,6 +65,16 @@ struct ProbParmDevice
     // Diaphragm position (fraction of x-extent).
     amrex::Real x_diaph  = 0.5;
 
+    // Optional liquid band (J5 plan section 12, E2(b)): over
+    // [band_lo, band_hi) (fractions of the x-extent), on a single-phase
+    // VAPOR or SC side, alpha_1 = band_alpha instead of alpha_trace; the
+    // band's phases keep that side's (T, P), so it is a contact in
+    // pressure balance that a wave from the diaphragm crosses.
+    // band_alpha = 0 (default): off, the deck as before.
+    amrex::Real band_alpha = 0.0;
+    amrex::Real band_lo    = 0.0;
+    amrex::Real band_hi    = 0.0;
+
     // Two-face non-reflecting BC ambient targets (see prob.H bcnormal).
     amrex::Real p_amb_lo = 1.0e7;
     amrex::Real p_amb_hi = 5.0e6;

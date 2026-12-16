@@ -28,6 +28,9 @@ extern "C" {
 
         pp.query("alpha_trace", PSAMR::h_prob_parm->alpha_trace);
         pp.query("x_diaph",     PSAMR::h_prob_parm->x_diaph);
+        pp.query("band_alpha",  PSAMR::h_prob_parm->band_alpha);
+        pp.query("band_lo",     PSAMR::h_prob_parm->band_lo);
+        pp.query("band_hi",     PSAMR::h_prob_parm->band_hi);
 
         // Two-face NSCBC ambient targets default to same-side initial P.
         PSAMR::h_prob_parm->p_amb_lo = PSAMR::h_prob_parm->p_L;

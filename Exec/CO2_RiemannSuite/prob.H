@@ -135,6 +135,16 @@ PSAMR_initdata( int i, int j, int k,
     PSAMR_riemann_side(phase, T0, P0, xq, prob_parm.alpha_trace,
                       alpha_1, rho_1, e_1, rho_2, e_2);
 
+    //  The optional liquid band (prob_parm.H): only on a single-phase
+    //  vapour or SC side, where alpha_1 is the trace; inert at
+    //  band_alpha = 0.
+    if (prob_parm.band_alpha > amrex::Real(0.0)
+        && (phase == PS_PHASE_VAPOR || phase == PS_PHASE_SC)) {
+        const amrex::Real xb_lo = prob_lo[0] + prob_parm.band_lo * (prob_hi[0] - prob_lo[0]);
+        const amrex::Real xb_hi = prob_lo[0] + prob_parm.band_hi * (prob_hi[0] - prob_lo[0]);
+        if (x >= xb_lo && x < xb_hi) { alpha_1 = prob_parm.band_alpha; }
+    }
+
     const amrex::Real alpha_2 = amrex::Real(1.0) - alpha_1;
     const amrex::Real m_1 = alpha_1 * rho_1;
     const amrex::Real m_2 = alpha_2 * rho_2;
