@@ -620,3 +620,53 @@ GPU implications: none (host runs, no code change).
   - It is consistent with the jet facts so far: the error appears in strong expansion, is left alone below the gate, and is repaired by relaxation above it (E0, gate test).
   - It does not yet explain the jet's size (40 kJ/kg in 0.16 ms, against 1 kJ/kg here). That is for the jet trace.
 - **Not yet shown:** that adding the term removes the loss. That is a solver change and Marc's.
+
+#### The jet trace, 16 December (peart, CPU build)
+
+- **Set-up.**
+  - Build: a host build of `high-order` ccabb11c (MPI, gnu, 64 ranks) in a separate worktree on peart (`~/src/PSAMR-trace`).
+  - Run: R5's settings exactly, from step 0 to step 150 (1.32 ms), with a plotfile every 10 steps (`demo3_3d_L4_m6_e0b/R5t`).
+  - Trace: level-2 cell (27, 106, 104), two cells either side of it along $x$, and the stage rates of the centre cell, at `ps_trace_prec=17`.
+  - The cell: R5's first cell below $-160$ kJ/kg, at $x = 0.107$ m, $r = 0.124$ m (new script `cell_hist.py`, which gives one cell's history and finds bad cells).
+- **The host run reproduces the device run.** The cell's values at every plotfile from 0.91 to 1.32 ms match R5's to every printed digit. The bad cells at 1.24 and 1.32 ms are the same.
+- **What happens to the cell** (`ledger.py`: each change of $e_1$, $\rho_1$ and $\alpha_1$ is charged to the operator whose label follows it; the liquid's own pressure is from `pr_eval re 1`):
+
+  | Level steps (time) | $\alpha_1$ | $\rho_1$ | $e_1$ (kJ/kg) | Liquid's own pressure | Vapour pressure |
+  |---|---|---|---|---|---|
+  | 404 (0.92 ms) | $5\times10^{-6}$ | 842 | $-89.8$ | 31.9 bar | 21.6 bar |
+  | 436 | $3.5\times10^{-4}$ | 864 | $-98.6$ | 13.8 bar | 20.1 bar |
+  | 460 (1.04 ms) | $3.6\times10^{-3}$ | 866 | $-101.3$ | 0.4 bar | 18.7 bar |
+  | 468 to 600 | up to 0.0099 | 866 to 1088 | $-102$ to $-180$ | negative (at the oracle's floor) | 18.1 to 11.9 bar |
+
+  - **Phase 1, the liquid goes into tension below the gate** (steps 420 to 504). Liquid flows in (mostly across $y$ and $z$, radially outward from the axis). Only the hydro changes the cell ($e_1$ $-9.5$ kJ/kg, $\rho_1$ $+16$). At about 865 kg/m$^3$ that is enough to take the liquid's own pressure from 28 bar to below zero while the vapour stays at 18 to 20 bar.
+    - Along $x$ at step 452 the five cells' liquids sit at 35, 13, 4.6, 2.7 and 17.5 bar; the last is above $\alpha_1 = 0.01$ and relaxed.
+    - Below the gate nothing brings the phase pressures together, at any order.
+    - The omitted Kapila work of E2(b) is $+0.33$ kJ/kg of this phase (`kwork3.py`): it is not what drives the jet.
+  - **Phase 2, the stage projection drains the liquid** (steps 505 to 600). Two operators act, in turn:
+
+    | Operator, summed over steps 420 to 599 | $e_1$ (kJ/kg) | $\rho_1$ (kg/m$^3$) | $\alpha_1$ |
+    |---|---|---|---|
+    | Hydro (stage updates) | $+1799$ | $-6398$ | $+0.069$ |
+    | Stage projection onto mechanical equilibrium (`ps_rk_project`, after each stage) | $-1882$ | $+6622$ | $-0.060$ |
+
+    Every other operator (folds, floors, resyncs, relaxation, sources, coarse-fine) leaves the cell unchanged in the whole window.
+    - The hydro pushes $\alpha_1$ just above 0.01; the projection, which acts only there, pulls it back and compresses the liquid. That is why $\alpha_1$ sits at 0.0099 (E0).
+    - One hit (step 528, stage 1): $\alpha_1$ 0.010023 to 0.009356, $\rho_1$ 962.7 to 1031.3, $e_1$ $-129.6$ to $-149.1$ kJ/kg. The vapour gains the same energy ($e_2$ +4.7 kJ/kg).
+    - The end state is in pressure balance at 14.8 bar on both sides. But the energy taken per unit of volume removed is $\Delta e_1/(-\Delta v_1) \approx -2800$ bar. A compression ending at 14.8 bar should add energy to the liquid; this one removes it, as if the liquid's work were done at its own tension pressure.
+    - About 20 such hits take the liquid from $-105$ to $-180$ kJ/kg and from 875 to 1088 kg/m$^3$; $T_1$ falls from 269 to 235 K.
+- **Reading.**
+  - **The generator of the jet's defect is the stage projection's energy exchange on a liquid in tension (candidate C6), not the in-cell term.** It acts only in the order-4 stage loop: SSPRK3 under MOL with `ps_rk_project=1`, the default there.
+  - This matches every isolation run: bad where it runs (R4, R5, order 4), clean where it does not (base, single step; R3, RK2).
+  - It also matches the gate test: the projection acts at the gate's edge, $0.5\,\alpha_{cond}$, and the bad liquid moved with it.
+  - It matches E2(b), where the band never crossed 0.01 and the projection never acted.
+  - The tension below the gate is common to all orders. The end-of-step relaxation repairs it; the stage projection makes it worse.
+- **Revisions to earlier readings.**
+  - E0 and the gate test said "the gate stores the error, it does not make it". The projection at the gate's edge makes it.
+  - E2(b) above said the omitted Kapila work is "consistent with the jet facts". In the jet it is under 4 % of the pre-tension fall and about 1 % of the later one. It is a real, separate, small order-4 defect (1.1 kJ/kg in 1-D).
+- **Not yet shown:**
+  - that switching the projection off removes the jet's defect (R5 with `ps_rk_project=0` to 2 ms on the GPU, about 35 min);
+  - which part of the projection's energy update gives the $-2800$ bar.
+
+  Both are next. A change to the projection is a solver change and Marc's.
+
+GPU implications: none so far (a host run of existing code; the CPU and device runs agree at the traced cell).
