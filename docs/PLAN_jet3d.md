@@ -169,3 +169,25 @@ Beside the order-4 restart each takes up to twice as long: the queue is about a 
 **Predictions.** (1) R1 to R4: each head within 3 base cells of base's at every pair, the axis gradient within 20 % of base's, no vapour-density or near-critical liquid (no Independent liquid below 900 kg/m³): none of the four settings alone moves the order-2 jet. The reading if this holds: the lag and the shock are the order-4 reconstruction's (`ps_wp_order=4`), the only setting not switched alone, since it cannot run without `do_mol=1`. (2) R5: the head and gradient within 3 cells and 20 % of the order-4 run's (the limiter acts on a few trace cells, not the jet), but the vapour-density liquid changes: either it goes (the limiter makes it) or it stays and the run fails as J4 did (the reconstruction makes it and the limiter was holding it). Falsifiers: (1) any of R1 to R4 moving the head by more than 3 cells toward order 4's, or making liquid below 900 kg/m³, names that setting as a cause; (2) R5's head more than 3 cells from order 4's names the limiter as part of the lag.
 
 GPU implications: none for the code; the runs share the one GPU with the order-4 restart (memory 24 GB each of 98).
+
+**Results (16 December 2026; queue 15 Dec 09:14 to 16 Dec 07:24 on peart, binary `c50c9e02`, beside the order-4 restart for all but the last hours).** All five runs reached 10.5 ms with exit 0 and no failed cells (R5 included: no J4-like blow-up). Pairs against base at every 200th step, 1.7 to 10.5 ms (later in time, R4 and R5 take fewer or more steps than base, so the nearest base plotfile is up to 40 µs away, about half a base cell of head travel):
+
+| Run | Head − base (base cells) | Axis gradient / base | Coldest Independent liquid ρ1 (kg/m³) | Cost (s per level-0 step, GPU shared) |
+|---|---|---|---|---|
+| base | – | – | 927 to 1052 | – |
+| R1 `cf_interp` | 0 at all 7 | 0.97 to 1.02, same x | 927 to 1051 | 6.1 |
+| R2 `ps_x3f_order=2` | 0 at all 7 | 0.94 to 1.01, same x | 927 to 1053 | 5.9 |
+| R3 `do_mol=1`, RK2 | 0 at all 7 | 0.90 to 1.03, same x | 923 to 1062 | 9.0 |
+| R4 `do_mol=1`, RK3 | 0, then −1 from 3.3 ms, −2 at 10.5 ms | 1.11 to 1.27 (1.20 to 1.27 from 3.3 ms), same x | 925 to 1161 | 15.8 |
+| R5 order 4, `ps_wp_mass_pos=0` | 0, −2, −1, 0 to 5.9 ms; −5, −5 at 7.2, 8.5 ms; −10, −9 at 9.8, 10.5 ms | 1.6 to 3.5 | 457 to 1319 | 20.5 |
+
+Mass in the domain within 2.4e-3 of base for R1 to R4 and 2e-2 for R5, most of it the time gap between paired plotfiles; shear-layer widths within 0.2 cell for R1 to R3, within 1 to 4 cells either way for R4. R5 against the original order-4 run (`gpu_full`, 950 to 1400 steps, 6.9 to 9.8 ms): head −3 to +1 base cells; the axis gradient maximum lies between 3.2e8 and 6.3e8 Pa/m in both runs but the pairwise ratio swings 0.56 to 1.51; and the vapour-density liquid is gone: order 4 carries Independent liquid at ρ1 29 to 47 kg/m³ at every one of those ten plotfiles, R5 at none of them (its coldest liquid there is 457 to 1312 kg/m³, near-critical at two of them).
+
+**Read.**
+- Prediction (1) holds for R1, R2 and R3: the coarse-fine interpolation, the two-stage relaxation and method-of-lines stepping with RK2 each leave the order-2 jet where it was (head 0 cells, gradient within 10 %, no liquid below 900 kg/m³).
+- For R4 it holds on the head (1 to 2 cells behind, within 3) and on the liquid, and fails narrowly on the gradient: 1.20 to 1.27 times base's from 3.3 ms on, at the same place, against the 20 % limit. RK3 alone gives a small part of the order-4 change, in the same direction (head behind, gradient steeper), about a tenth of it on the head and a fifth on the gradient.
+- Prediction (2) holds on the head (within 3 cells of order 4's at all ten pairs) and on the liquid change, in its first branch: with the limiter off the vapour-density liquid goes and the run does not fail. The limiter `ps_wp_mass_pos` makes the vapour-density liquid; it does not hold off a failure. The gradient part (within 20 % of order 4's) fails pairwise, but the two runs share the same range and the same place, so the reading is a noisy maximum, not a different jet.
+- So: the head lag and the moved shock are the order-4 reconstruction's (with RK3 adding a small part in the same direction); the vapour-density liquid is the mass limiter's. Which jet is nearer convergence is still not shown.
+- New, not yet looked at: without the limiter, R5's coldest Independent liquid sits at 1230 to 1320 kg/m³ in cells whose mixture temperature is 290 to 427 K and pressure 3 to 5 MPa, and at two plotfiles near-critical density (457 and 514 kg/m³) as in the order-4 run's later times. Base never has it. Cost: RK3 is 1.8 times RK2 on the same reconstruction (three stages against two, and a smaller step), and R5 is 3.4 times R1, matching section 8's 3.3.
+
+GPU implications: none; no code change.
