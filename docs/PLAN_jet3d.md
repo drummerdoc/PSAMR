@@ -577,6 +577,46 @@ GPU implications: none (existing device binary; post-processing).
   - **What a carrier needs**, from E0: liquid at $\alpha_1 \approx 0.005$ to 0.01 crossing a strong expansion, at the jet's speeds, at the edge of a liquid region. Neither periodic deck has that.
   - The cheapest carrier known is the jet itself: R5 makes bad mass on level 2 from 1.24 ms. The cell tracer works on a level-2 cell (`ps_trace_level`), with the stage rates on host builds only.
 
-- **(b) The standing shock: not run.** `CO2_RiemannSuite`'s problem keys hold a left state, a right state and one trace level (`prob_parm.H:47-63`), not a second contact. The test needs an addition to that deck's `prob.H`, which is a code change and Marc's.
+- **(b) The standing shock: not run as planned.** `CO2_RiemannSuite`'s problem keys hold a left state, a right state and one trace level (`prob_parm.H:47-63`), not a second contact. The test needs an addition to that deck's `prob.H`, which is a code change and Marc's. Done 16 December, below.
 
 GPU implications: none (host runs, no code change).
+
+#### E2(b), run 16 December (Mac, 1-D llvm)
+
+- **The addition (a4f2e862, approved by Marc).** `prob.band_alpha` with `prob.band_lo` and `prob.band_hi` puts a band of liquid at $\alpha_1$ = `band_alpha` on a vapour side. Both phases keep that side's $T$ and $P$, so the band is a contact in pressure balance. Default 0, and the base deck is bitwise unchanged.
+- **Changed from the plan:** not a standing shock. The bad jet cell (below) is in expansion, so the band is crossed by each of the two waves of one Riemann problem:
+  - vapour at 280 K, 30 bar on the left and 12 bar on the right, diaphragm at 0.5 m;
+  - case X: band at $x$ 0.30 to 0.40 m, crossed by the rarefaction, which takes it from 30 to 18.3 bar;
+  - case S: band at 0.60 to 0.70 m, crossed by the shock, from 12 to 18.4 bar;
+  - $\alpha_1 = 0.008$ in the band, the jet's band just under the gate; the trace elsewhere is $10^{-6}$;
+  - the jet's relaxation and stage settings, $\mu = 0.2$, 1.5 ms;
+  - $N$ = 256 for o1, base, R4, R5 and order 4 with the limiter (O4); $N$ = 1024 for o1, base and R5.
+- **Prediction (from 12.4):** under C1 the liquid arrives with $e_1$ lower by more than 20 kJ/kg at order 4 and by less than 5 at order 2. Falsifier: order 4 within 5 kJ/kg of order 2 refutes C1 as the jet's generator.
+- **Result, as the mass-weighted mean $e_1$ of the band liquid ($\alpha_1 > 10^{-3}$), start to 1.5 ms, in kJ/kg:**
+
+  | Setting | X, $N$=256 | X, $N$=1024 | S, $N$=256 | S, $N$=1024 |
+  |---|---|---|---|---|
+  | o1 | $-85.02 \to -84.94$ | $\to -85.05$ | $-69.91 \to -69.42$ | $\to -69.47$ |
+  | base | $\to -84.96$ | $\to -85.06$ | $\to -68.92$ | $\to -68.90$ |
+  | R4 | $\to -84.96$ | | $\to -69.00$ | |
+  | R5 | $\to$ **$-86.14$** | $\to$ **$-86.14$** | $\to -69.09$ | $\to -69.09$ |
+  | O4 | $\to -86.14$ | | $\to -69.09$ | |
+
+  - In case X the band liquid expands from 823.4 to 799.9 kg/m$^3$ in every setting. Its own pressure work, $\int P\,dv_1$, is about $-0.09$ kJ/kg.
+  - Liquid below $e_{1,0} - 20$: 0.0 % everywhere.
+- **The falsifier holds: C1 is refuted as the jet's generator in one dimension.** No setting moves the band liquid by 20 kJ/kg, and order 4 is within 1.2 kJ/kg of order 2 in both waves.
+- **Found, not predicted: order 4 loses about 1.1 kJ/kg in the smooth expansion, and the loss does not shrink with resolution.**
+  - R5 ends at $-86.14$ at both $N$ = 256 and $N$ = 1024. o1 and base converge towards $-85.05$.
+  - The loss is the same to 0.003 kJ/kg with `rk_order=2`, `ps_x3f_order=1`, `ps_strang=0`, `ps_rk_project=0` and the limiter on (all checked; the runs differ). It is the same for a band at $\alpha_1 = 10^{-4}$ as at $8\times10^{-3}$.
+  - With the band at 0.05, above the gate, relaxation acts and all settings agree within 1.3 kJ/kg.
+  - An error that is independent of resolution, of the time stepping and of the liquid fraction is a missing or inconsistent term, not truncation.
+- **The 1-D trace** (`ps_trace_cell=90`, band interior, case X, R5, $N$ = 256, `ps_trace_prec=17`).
+  - Every operator after the hydro (folds, floors, relaxation, projection) leaves the cell unchanged at every step: the whole loss is in the hydro rates.
+  - The E1 rate is the order-4 in-cell term. At step 250 the face fluctuations are 0.5 % of it.
+  - **Reading:** the in-cell term (`PS_umeth.cpp`, Pass 3, `incell`) changes $\alpha_1$ by the Kapila part $K\,\Delta u$, the pressure-equilibrium change of the liquid's volume. Its E1 part, $F_1(q_{hi}) - F_1(q_{lo}) + \Sigma_1$, carries no matching work $-P\,K\,\Delta u$; $E_2$ lacks the opposite term.
+  - In the 6-equation model that work arrives with pressure relaxation. Below the gate there is none. So the liquid is charged the expansion work of a frozen-$\alpha$ phase (one that expands with the mixture), while its volume follows its own compressibility.
+  - **Quantified from the trace** (`kwork.py`): the omitted work, $-\bar P\,(K\Delta u)\,\Delta t/\Delta x$ per stage with the RK3 weights, divided by $m_1$ and summed, is $+1.29$ kJ/kg, almost all in the expansion (steps 200 to 350). The observed deficit is $-1.03$ to $-1.09$ kJ/kg. Same sign, magnitude within 20 %.
+  - The reading explains the 1-D facts: no resolution dependence, the same per unit liquid mass at any $\alpha_1$, and only order 4. Orders 1 and 2 give the same liquid volume (the same $\rho_1$) without the loss. How their face solver pairs the volume change with its work is not checked.
+  - It is consistent with the jet facts so far: the error appears in strong expansion, is left alone below the gate, and is repaired by relaxation above it (E0, gate test).
+  - It does not yet explain the jet's size (40 kJ/kg in 0.16 ms, against 1 kJ/kg here). That is for the jet trace.
+- **Not yet shown:** that adding the term removes the loss. That is a solver change and Marc's.
