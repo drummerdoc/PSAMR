@@ -153,7 +153,10 @@ So both falsifiers of the plan above fire on the side of the order: the head lag
 - Head: the lag keeps growing after section 8's 17 cells: 21 base cells at 16.9 ms, 32 at 26.6, 42 (0.66 m) at 33.0. The order-2 head reaches the end of the domain (3.99 m) by 36.2 ms; order 4's by 45.9 ms (between 42.6 and 45.9), after which the measure reads 0 and says nothing. Order 4 takes about 7 to 10 ms longer to cross 4 m.
 - Axis gradient: 1.9 to 3.4 times order 2's at every pair, at $x = 0.133$ to $0.145$ m against $0.152$ (at 55 ms the order-4 maximum moves to 0.33 m); order 2's stays at 1.6 to 1.8e8 Pa/m throughout.
 - Inventory: order 4 holds 1.2 to 1.7 % less while both heads are in the domain; after the order-2 head leaves, order 2's mass grows at about half the inflow rate, order 4's keeps growing at about the inflow rate to the end (4.80 kg against 4.08 at 55 ms, +18 %). Whether order 4 lets mass out of the far boundary later, or less, is not measured here.
-- (a): no device failure, no collapse: **holds**. The $-220$ kJ/kg bar **fails at every plotfile**, as the self-check foresaw: the coldest Independent liquid is $-223$ to $-239$ kJ/kg at $ho_1 = 1230$ to $1266$ kg/m³ (mixture temperatures 294 to 407 K, pressures 3.1 to 4.8 MPa), and at 4 of 13 plotfiles (23.4, 33.0, 42.6, 45.9 ms) a near-critical "liquid" at $ho_1 = 431$ to $479$ kg/m³ with $e_1 = -362$ to $-381$ kJ/kg. Order 2's stays at $-151$ to $-157$ kJ/kg, $ho_1 \approx 1045$ kg/m³, 243 to 254 K, about 2 MPa, at every plotfile. The near-critical cells are the mass limiter's (section 9, R5); the dense hot liquid is present with or without the limiter (R5).
+- (a): no device failure, no collapse: **holds**. The $-220$ kJ/kg bar **fails at every plotfile**, as the self-check foresaw: the coldest Independent liquid is $-223$ to $-239$ kJ/kg at $
+ho_1 = 1230$ to $1266$ kg/m³ (mixture temperatures 294 to 407 K, pressures 3.1 to 4.8 MPa), and at 4 of 13 plotfiles (23.4, 33.0, 42.6, 45.9 ms) a near-critical "liquid" at $
+ho_1 = 431$ to $479$ kg/m³ with $e_1 = -362$ to $-381$ kJ/kg. Order 2's stays at $-151$ to $-157$ kJ/kg, $
+ho_1 \approx 1045$ kg/m³, 243 to 254 K, about 2 MPa, at every plotfile. The near-critical cells are the mass limiter's (section 9, R5); the dense hot liquid is present with or without the limiter (R5).
 - (e): **holds** (20.4 s per step against the 60 s limit).
 
 No code change. GPU implications: none.
@@ -307,3 +310,163 @@ The order-4 liquid with no root has $\rho_1 \approx 760$ kg/m³ at $e_1 \approx 
 - **Not located.** Which operator on the order-4 path lowers the trace liquid's energy (reconstruction, stage update, relaxation or reflux at fine-coarse faces) is not located.
 
 No code change. GPU implications: none for this read. Every order-4 result on the jet (J4, J5) carries this defect until it is fixed.
+
+## 12. J5: locating the operator that corrupts the trace liquid's energy (planned 16 December 2026, Marc's word)
+
+Section 11 left one thing open: which operator on the order-4 path lowers the energy of the liquid below $\alpha_1 = 0.02$ and hands it to the vapour. This section is the plan to find it. It changes no code by itself; the instruments it proposes are named below and are Marc's to approve. The checks in 12.2 were made on the Mac while planning, with the binaries already in the tree, and are recorded so that the plan starts from them.
+
+### 12.1 What the code says about a trace liquid's energy (read 16 December, tip `ae7425d1`)
+
+- **What "trace" is.** A phase with $\alpha$ between `alpha_vanish` ($10^{-8}$) and `alpha_cond` (0.02) is in the Corridor regime (`PS_presence.H:97`). The relaxation and the stage projection share one gate (`PS_relax.H:112`, `ps_presence_relax_gate`): it admits a cell only if both phases are Independent, or one is in the upper half of the corridor ($\alpha \ge 0.01$). Below $\alpha_1 = 0.01$ nothing relaxes the liquid: no pressure work, no heat exchange. The floor skips it (`PS_floors.H:304`). The corridor projection resets its volume fraction only and leaves both phase energies (`PS_corridor.H:7` to `20`).
+- **So a trace liquid's $e_1$ is whatever the transport made it, with nothing to pull it back.** An Independent liquid with the same transport error is pulled toward the vapour's temperature by the thermal leg within about `ps_theta_tau` (1 ms on this deck). This is why every run's liquid above 0.02 is valid and the damage shows only below. The plan does not assume the generator is specific to traces; it may act everywhere and only persist in traces.
+- **How $e_1$ is formed.** $e_1 = \mathrm{UE1}/m_1 - \tfrac12|u|^2$, with $u$ the mixture velocity from the conserved momentum (`PS_state.H`, `PS_relax.H:179`). `UE1` is a non-conserved slot: its face flux is zero and it is advanced by a per-cell deposit (`PS_umeth.cpp:1843` to `1959`).
+- **Who can write `UE1`, `m_1` or the momentum in a trace cell.**
+  1. The hydro deposit of each stage: the face fluctuations $A^\pm$ of the HLLC solve (`PS_hllc.H:242`, `ps_star_state`), at order 2 the limited wave correction (Pass 2, from `PS_umeth.cpp:1565`), at order 4 the in-cell term (`PS_umeth.cpp:1898` to `1913`).
+  2. At order 4 with `ps_wp_mass_pos=1`, the positivity limiter's scaling (`PS_umeth.cpp:1390` to `1441`).
+  3. The viscous flux, which enters the momentum and `UEDEN` only (`PS_umeth.cpp:1831` to `1838`).
+  4. The phase-energy resync (`PS_floors.H:120`, called once per reaction at `PSAMR_advance.cpp:706`, after a regrid at `PSAMR.cpp:1049` and after the average-down at `PSAMR.cpp:1542`): the defect $d = \mathrm{UEDEN} - (\mathrm{UE1}+\mathrm{UE2})$ is given to the phases by mass fraction (`PS_floors.H:190`).
+  5. The Runge-Kutta stage combination (`PSAMR_advance.cpp:969` to `971`, linear) and the post-stage operators (`PSAMR_advance.cpp:912`: the vanish fold, and under `ps_rk_project=1` the mass resync and the projection, which the gate keeps off the cells below 0.01).
+  6. The coarse-fine path: the stage ghost fill (`PSAMR.cpp:2124`, `rk_fill`, AMReX `fillRK` at line 2143 under three stages; FillPatch under Heun), the regrid interpolation, the average-down, the reflux with its energy co-move (`PSAMR.cpp:1249`). Each slot is interpolated on its own.
+- **Which of these can move energy from the liquid to the vapour at fixed total.** The mixture total `UEDEN` is conserved and the phase masses are right (section 11), so the liquid can only lose what the vapour gains. Three channels do that:
+  - **(X1) the exchange term $\Sigma$ of the phase-energy equations**: inside the HLLC star states at every face (both orders), and at order 4 also in the in-cell term, `sig1 = -u_bar (Y2b d(alpha1 P) - Y1b d(alpha2 P))` at `PS_umeth.cpp:1909`, with the cell's mean velocity and mean mass fractions against the differences of its two reconstructed edges;
+  - **(X2) the resync**, when something has made $d \ne 0$: it splits $d$ by mass, so both phases get the same change per kilogram; it separates the phases only when the true owner of $d$ was one phase (the limiter's case, below);
+  - **(X3) the relaxation and the projection**, for $\alpha_1 \ge 0.01$ only.
+  Everything else (transport, interpolation, the kinetic-energy bookkeeping) changes $e_1$ without a matching opposite change in $e_2$.
+- **The size of what is being looked for.** The liquid is 2.8 % of the mass at 55 ms (4.8 of 176 kg). A fall of 200 kJ/kg in the liquid is 5.6 kJ/kg of mixture, which is the measured rise of the vapour (4 to 6 kJ/kg). So an error of about 5 % of the jet's kinetic energy per unit mass ($\tfrac12 u^2 = 80$ kJ/kg at 400 m/s), put on the wrong phase, is enough. The defect does not need a large error; it needs a small error in the split that the liquid cannot dilute.
+- **Section 6 read again.** J4b (30 November) saw the same drift in the first 300 steps (the finest level's trace-liquid minimum from $-78$ to $-403$ kJ/kg, the worst cell on the axis at $x \approx 0.14$ m) and withdrew it as "the design" because the slot is not queried. Section 11 shows that it matters all the same: the vapour is the remainder. The early onset and the place (the axis, 0.14 m) are evidence for this section.
+
+### 12.2 Checks made while planning (Mac, llvm, 16 December; nothing committed)
+
+All runs and readers are under `/private/tmp/claude-501/s/261054679990/scratchpad/s12/` (a scratch area: copy what is to be kept). Binaries: `Exec/CO2_RiemannSuite/PSAMR1d.llvm.TPROF.PS.PR.ex` and `Exec/CO2_ADV2D/PSAMR2d.llvm.TPROF.PS.PR.ex` (both built 14 December 08:59), `Exec/CO2_PipeBreak/PSAMR2d.llvm.MPI.PS.PR.ex` (11 December 09:00, before `ps_wp_pos_cont` and `ps_rk_project_stall` existed). Five settings throughout, named as in section 9: *base* (deck default, order 2, single step), *R3* (`do_mol=1`), *R4* (`do_mol=1 rk_order=3`), *R5* (`do_mol=1 rk_order=3 ps_wp_order=4`, limiter off), *o4* (R5 with `ps_wp_mass_pos=1`); on the 1-D and advection decks also *o1* (`ps_wp_order=1` under RK3). The liquid is inverted on its branch with `pr_eval re 1`.
+
+| Check | What it is | Result |
+|---|---|---|
+| P1 | 1-D, vapour with a uniform liquid trace ($\alpha_1 = 4\times10^{-3}$, 256 cells, 1 ms): a shock tube 4 to 1 MPa; two streams colliding at $\pm250$ m/s; a double rarefaction at $\pm150$ m/s | No rootless or sub-triple liquid in any setting. The five settings agree on the liquid's mean $e_1$ within 0.5 kJ/kg (shock tube), 1.3 (rarefaction) and 2.5 (collision). |
+| P2 | 1-D analogue of the jet: saturated two-phase at 280 K ($\alpha_1 = 0.05$) against vapour at 2 MPa with a $10^{-6}$ trace, 512 cells, 2 ms | Clean in all five; mean $e_1$ within 0.4 kJ/kg; the liquid front ($\alpha_1$ from 0.03 to $10^{-6}$ in two cells) carries no outlier. |
+| P3 | `CO2_ADV2D`, uniform pressure and velocity (100, 100 m/s), no relaxation, a spotty liquid trace ($\alpha_1 = 0.004 + 0.006 \sin\sin$, cut at $10^{-6}$, largest 0.01), one period, $64^2$ | With a uniform $e_1$: exact in every setting, also with a fixed refined box in the middle (coarse-fine fill, reflux, average-down all preserve a uniform $e_1$ in a uniform flow). With $e_1$ varying over the spots ($-182$ to $-127$ kJ/kg): the mass-weighted mean is kept to 0.1 kJ/kg in every setting, but the range is not: o1 $-153$ to $-149$; R3 $-184$; R4 $-207$; base $-243$; R5 and o4 $-298$ (single level), $-324$ (refined box, `cf_interp=cons`), $-350$ with a maximum of $-87$ (refined box, `quartic_limited`). Mass below $-225$ kJ/kg: 0.7 % base, 0.2 % order 4. |
+| P4 | P3's uniform-$e_1$ field with a pressure pulse (Gaussian, +50 %), advection speed 141 m/s, 10 ms, with and without the relaxation | Mean $e_1$ kept within 0.2 kJ/kg (1.6 with the relaxation and its small mass transfer). Range: base $\pm1$, R5 $-6$/$+4$ kJ/kg. |
+| P5 | P4 at two advection speeds, 0 and 424 m/s (300, 300), 5 ms: the same physics in two frames | At rest every setting keeps $e_1$ within 2 kJ/kg. At 424 m/s: o1 exact; R3 $\pm1$; R4 $-4$/$+3$; base $-9$/$+13$; R5 $-24$/$+16$ kJ/kg. **The spread of the trace's $e_1$ grows with the speed of the frame on every path above first order, most at order 4.** The mean is still kept. |
+| P6 | The jet in 2-D (`inputs.satjet_demo3`, `ps_mu=0.2`, 4 m x 1 m, base 256 x 64, three levels: J5's cell sizes), no inlet noise | base to 10.5 ms: liquid mean $e_1$ $-133.9$ kJ/kg (the 3-D base: $-133$), 0 % below $-225$, tails from $-579$ to $-9$ in a negligible mass. R3 to 9.0 ms and R4 to 7.5 ms: the same as base at the same times ($-128.2$ against $-128.2$ at 7.5 ms): **R4's part does not show in 2-D by 7.5 ms.** R5 and o4 reached only 3 ms in the ten minutes allowed (0.1 % below $-225$): the 2-D order-4 answer is not known. |
+
+What these say:
+- The simplest forms are ruled out on the Mac: a trace crossing a shock or a rarefaction in 1-D, a liquid front in 1-D, a uniform trace energy crossing a refined box in a uniform flow.
+- Two weaknesses are measured, neither yet shown to be the defect: (a) transport above first order does not keep the ratio $E_1/m_1$ inside its neighbours' range where $m_1$ varies by orders of magnitude (P3); (b) the split of the kinetic-energy work between the phases depends on the frame (P5). Both are largest at order 4 and present in R4. Both conserve the liquid's mean energy in these periodic tests, where the jet does not. In the jet the liquid's distribution is tied to the flow's structure (the liquid core ends where the pressure rises, section 10), so an error that averages to zero over a periodic box need not average to zero there. That step is a hypothesis, and E2 tests it.
+- The ranking of the settings in P3 and P5 does not match the jet's: base is worse than R4 in both, and base is clean in the jet. Either the jet's defect is something else, or base's tails stay negligible in mass (P6 says they do: $-579$ kJ/kg cells at 0 % of the mass). This is the main thing the plan is unsure of.
+
+### 12.3 The candidates, ranked
+
+Ranked by what 12.1 and 12.2 support. "Fits" means the candidate is present where the isolation runs of section 9 show the defect (R5 strongly, R4 partly) and absent where they do not (base, R1, R2, R3).
+
+**C1. The exchange term of the in-cell part at order 4, on a trace whose mass varies across the cell.**
+- Where: `PS_umeth.cpp:1898` to `1913`; the deposit sums it at lines 1915 to 1955. The edge values come from the component-wise WENO5-Z reconstruction of $(\alpha_1, \rho_1, \rho_2, e_1, e_2, u)$ (`PS_recon.H:190` `prim_from_cons`, `PS_recon.H:217` `cons_from_prim`, `PS_recon.H:398` `cell_edges`; Pass 0 at `PS_umeth.cpp:1057`).
+- Why it could: for a trace, `sig1` is close to $\bar u\,\bar Y_1\,\Delta P$: it is the term that takes from the liquid's total energy the work that changes the liquid's kinetic energy. It uses the cell's mean $\bar u$ and $\bar Y_1$, while the liquid's mass and energy fluxes use the edge values. Where $m_1$ differs between a cell's two edges by a large factor (the edge of a liquid patch) and the pressure also changes across the cell, the work taken and the kinetic energy actually changed do not match, and the mismatch per kilogram of liquid is of order $u\,\Delta u$: tens of kJ/kg per crossing at 400 m/s. It is proportional to the frame speed (P5's signature) and has a fixed sign where the liquid's gradient and the pressure gradient keep the same relation, as at the end of the liquid core.
+- R3, R4, R5: fits R5 (the term exists only at order 4). It cannot be R4's part, which has no in-cell term: R4 needs C2 or C4.
+- Against: P1 and P2 show no order-4 excess in 1-D; they had no trace gradient across a pressure gradient at speed.
+
+**C2. The higher-order face states do not keep the liquid's specific energy bounded (no maximum principle on $E_1/m_1$), under both the order-4 reconstruction and the method-of-lines form of the order-2 correction.**
+- Where: order 4, the edges of the primitive set reconstructed one component at a time and multiplied back ($E_1 = \alpha_1\rho_1(e_1 + \tfrac12 u^2)$ at the edge; `PS_recon.H:217`). Order 2, the correction: one limiter per whole wave, measured in a norm the mixture dominates (`PS_umeth.cpp:1617` onward), so a trace's jump inside a smooth mixture wave is not limited; under `rk_order=3` the correction loses its Lax-Wendroff factor $(1 - |s|\,dt/dx)$ and is larger (`PS_umeth.cpp:1614` to `1616`, `wp_mol_form`). The code's own comment at line 1623 names the risk: per-component factors "drift the phase-energy split".
+- Why it could: a cell that a stage nearly empties of liquid keeps $e_1 - (e_{face} - e_1)\,\mathrm{out}/(m_1 - \mathrm{out})$: the difference between the face's and the cell's specific energy, kinetic part included, is multiplied by the emptying ratio. The RK3 path also keeps its stage states as the stage made them (`rk_repair_ghosts` puts the interior back, `PSAMR.cpp:2186` to `2197`), where Heun's second stage is built on a state passed through `clean_state` (`PSAMR_advance.cpp:1001`, `PSAMR.cpp:1920` to `1931`).
+- R3, R4, R5: fits the order (R3 clean, R4 part, R5 more) and P3 measures it directly (R3 2, R4 25, order 4 116 to 168 kJ/kg below the initial range). It does not fit base, which P3 puts above R4.
+- Against: in P3 it conserves the liquid's mean. To be the defect it needs C1's kind of structure, or a second operator that treats the two tails differently (a fold, a fallback, or the limiter acting on one side only). No such operator has been found by reading; E2 and E4 look for it.
+
+**C3. The coarse-fine path under three stages: the stage ghost fill and what follows it.**
+- Where: `PSAMR.cpp:2124` to `2197` (`rk_fill`, `fillRK`, `rk_repair_ghosts`), the interpolators `Utils/CFInterp.cpp:27` (`quartic_limited`, one factor per component) and AMReX's `cell_cons_interp`; the reflux co-move `PSAMR.cpp:1249`; `PS_umeth.cpp:1976` to `1982` ("the first-order UE1/UE2 phase-split coarse-fine fix-up is not done").
+- Why it could: this is follow-up 24's class. `UE1`, $m_1$ and the momentum are interpolated each on its own, so a fine ghost cell's $e_1 = E_1/m_1 - \tfrac12|u|^2$ is not the coarse cell's wherever $m_1$ or the velocity has a gradient; under three stages this fill is made three times a step from the coarse level's stage data, and order 4 reads three ghost layers of it against one or two at order 2. Section 11 found the hot gas "mostly on level 0", downstream, where the liquid has left the refined region.
+- R3, R4, R5: fits R3 to R4 (Heun uses FillPatch, RK3 uses `fillRK`, and that is the one structural change between them besides the stage count and C2's factor). R1 (`quartic_limited` on base) clean says the interpolator alone is not it.
+- Against: P3 with a refined box kept a uniform $e_1$ exactly and the mean of a varying one; that test had no shear across the box edge. Interpolating in a shear makes $e_1$ larger, not smaller (the chord of $u^2$ lies above the curve), which is the wrong sign for the liquid.
+
+**C4. The Runge-Kutta stage loop itself on traces: three stages without the state hygiene Heun gets, and the post-stage fold.**
+- Where: `PSAMR_advance.cpp:912` to `931` (post-stage), `948` to `984` (the loop).
+- Why it could: a stage state with a liquid mass that has gone negative or nearly zero is combined as it is ($\tfrac34 U^n + \tfrac14(\ldots)$), and its energy slot with it; the next stage's face solve clamps the mass to zero or above but reads the slot.
+- R3, R4, R5: fits R4. Not separable from C2 by the existing runs. `ps_wp_order=1` under RK3 separates them (E3).
+
+**C5. The positivity limiter.**
+- Where: `PS_umeth.cpp:1390` to `1441`. It scales the liquid's mass flux, energy fluctuations and stored energy fluxes by the donor's $\theta$, but not the pressure, $\alpha$ and velocity entries that `sig1` is built from (line 1440), and not the mixture slots; the resync then spreads the mixture's defect by mass (channel X2, a true liquid-to-vapour exchange).
+- R3, R4, R5: not needed (R5 has the defect with it off). Whether it adds to it is not known: section 11's 81 % (55 ms, limiter on) and 13 % (R5, 10.5 ms) are at different times. E0 compares at one time. In every planning check where both ran, R5 and o4 agreed to the printed digits: the limiter did not fire there.
+
+**C6. The relaxation, the stage projection and the Strang split on cells between 0.01 and 0.02.**
+- Where: `PS_relax.H:112` (the band), `PS_relax.H:1003` (projection), `PSAMR_advance.cpp:794` (the pre-hydro half step), `912` to `931`.
+- R3, R4, R5: R2 (`ps_x3f_order=2`) clean; section 8 showed order 2 unchanged by `ps_strang=1` (the projection acts only under `rk_order=3`, so that run did not test it). They do not act below 0.01, where almost all the corrupted mass is ($\alpha_1 \approx 0.004$). Ranked low; E3 has one run for it.
+
+**C7. The viscous term with the resync, and the kinetic-energy bookkeeping.**
+- Where: `PS_umeth.cpp:519` to `600` and `1831` to `1838`; `PS_floors.H:190`.
+- The viscous work enters `UEDEN` and the momentum; the phases receive it by mass at the next resync, which is consistent for a one-velocity model. Under RK3 the resync is not made between stages; all three operations are linear, so this should not matter. Same in base. Ranked last; `ps_mu=0` in E3 closes it.
+
+### 12.4 The experiments, cheapest first
+
+Metrics, the same in every experiment unless said otherwise, from a plotfile:
+- **M1**: the share of the liquid mass with no root on the liquid branch, and the share below the triple point (`phase_energy.py` and `pr_eval re 1`; in 2-D the scratch reader `pe2d.py`, to be moved beside `phase_energy.py` if E1 holds);
+- **M2**: the mass-weighted mean $e_1$ of the liquid below $\alpha_1 = 0.02$, and its lowest and highest value;
+- **M3**: the mean $e_2$ of the vapour (the other side of the exchange);
+- **M4**: the counters on the `[PS-GUARD]` line that exist already: `wp_pos_cells`, `wp_pos_faces`, `recon_fallback`, `recon_edge_dom`, `reflux_emove`, `reflux_emove_max`, and on the `[PS-FOLD]` line the fold counts and masses.
+There is no counter today that says which operator changed a trace's energy; E4 builds that one.
+
+**E0. Read what is already on disk (peart and Mac; no runs; an hour).**
+- (a) `phase_energy.py` on the original order-4 run's plotfile at 9.8 or 10.5 ms, beside R5's and R4's at 10.5 ms, if the plotfiles are still there. Question: does the limiter add to the defect at equal time?
+- (b) (The early plotfiles are gone: R1 to R5 keep only their last plotfile and checkpoint since 16 December, and J4b's runs were removed in the 15 December cleanup. So (b) needs a short rerun first: R5 from step 0 to about 1 ms with a plotfile every 10 steps, under an hour on peart.) On those plotfiles: the first time and place where a trace cell's $e_1$ is below $-225$ kJ/kg, with its level, its distance in cells from the nearest coarse-fine edge, its radius from the axis, its $\alpha_1$ and the local $\partial P/\partial x$. A new read-only script beside `liq_dump.py`.
+- Predictions. (a) The order-4 run at 10.5 ms is within a factor of two of R5's 13 % rootless (the limiter is not the main generator). (b) Under C1 or C2 the first bad cells are in the interior of the finest level, on the axis or in the shear layer, where $\alpha_1$ falls through 0.02 and the pressure changes (J4b's worst cell: the axis at 0.14 m). Under C3 they lie within four cells of a coarse-fine edge, or on level 0 or 1 just outside the refined region.
+- Falsifiers. (a) More than three times R5's share at equal time puts C5 beside the first-ranked candidate, and E3 gets a limiter run. (b) More than 80 % of the first hundred bad cells within four cells of a coarse-fine edge refutes C1 and C2 as the origin and moves C3 to the top; fewer than 20 % refutes C3.
+
+**E1. The jet in 2-D on the Mac to 10.5 ms (four runs, about 30 to 45 minutes each at order 4, minutes at order 2).**
+- P6's deck and overrides (`amr.n_cell="256 64" geometry.prob_hi="4.0 1.0" PSAMR.ps_mu=0.2`), with a current llvm build, checkpoints every 250 steps, plotfiles every 1.5 ms: base and R3 (done in P6, to be repeated on the current build), R4, R5.
+- Prediction: R5 shows M1 above 3 % rootless or M2 below $-200$ kJ/kg by 10.5 ms (the 3-D R5: 13 % and $-281$); R4 does not (P6: nothing by 7.5 ms).
+- Falsifier: R5 below 1 % rootless and M2 within 20 kJ/kg of base at 10.5 ms. Then the planar jet without inlet noise does not carry the defect, and the next cheapest carrier is tried once: the same four runs with the inlet noise keys of the 3-D deck (`prob.jet_noise_*`; whether the 2-D inlet applies them is to be checked in `Exec/CO2_PipeBreak/prob.H` first). If that fails too, E3 is done in 3-D on the Mac at two levels to 3 ms (J4b saw the drift by step 100) rather than in 2-D.
+- If it holds, every later experiment is a 2-D Mac run of under an hour.
+
+**E2. The frame test, made sharp (Mac, `CO2_ADV2D` and its 1-D mode `prob.oned=1`; seconds per run).** This tests C1 and C2 directly and tells them apart.
+- (a) P5 again with the advection speed at 0, 141, 283, 424 m/s, in 1-D (`prob.oned=1`) and 2-D, base, R3, R4, R5, o1. Metric: the spread of $e_1$ (highest minus lowest) at 5 ms, and the mean.
+- (b) A standing structure instead of a periodic one: the `CO2_RiemannSuite` deck with a steady shock held in the grid (left and right states from the jump conditions across a vapour shock at the jet's Mach number, both in motion so that the shock stands; the trace on the upstream side switched between $10^{-6}$ and $4\times10^{-3}$ by a contact that is carried through the shock). Metric: $e_1$ of the liquid after it has crossed, against the 1-D exact value (unchanged apart from the small pressure work), per setting. If the deck cannot hold a second contact from `prob.*` keys alone, this needs a small addition to that deck's `prob.H`, which is a code change and Marc's.
+- Predictions. (a) The spread grows in proportion to the speed for R5 and stays zero for o1; in 1-D as in 2-D. Under C1 the growth is tied to the in-cell term, so R5's spread exceeds R4's at every speed (P5: 40 against 7 kJ/kg at 424 m/s). (b) Under C1 the liquid that crosses the standing shock with a mass gradient arrives with $e_1$ lower by more than 20 kJ/kg at order 4 and by less than 5 at order 2; with a uniform trace (P1) there is no difference.
+- Falsifiers. (a) A spread that does not grow with speed in 1-D refutes the frame reading of P5 and leaves it a 2-D transport effect (C2 only). (b) Order 4 within 5 kJ/kg of order 2 for the liquid patch crossing the standing shock refutes C1 as the jet's generator.
+
+**E3. Bisection with dials that exist, on the cheapest deck that carries the defect (E1's 2-D jet; each run under an hour on the Mac).** One change per run against R5 (and, where marked, against R4), read at 10.5 ms with M1 to M4.
+
+| Run | Change | What it separates | Prediction if C1 or C2 is the generator |
+|---|---|---|---|
+| a | `amr.max_level=0` (and once at `max_level=1`) | interior operator against the coarse-fine path (C3) | defect stays, of the same size per kilogram of liquid |
+| b | R4 with `ps_wp_order=1` | the stage loop (C4) against the order-2 correction (C2) in R4 | defect gone (P3, P5: first-order faces are exact) |
+| c | R4 with `rk_stages=4` | AMReX `fillRK` against PSAMR's own dense-output fill (`PSAMR.cpp:2152` to `2179`) | unchanged |
+| d | R5 with `ps_wp_recon=ppm` | the WENO weights against the in-cell term and the component-wise edges | unchanged within a factor of two |
+| e | R5 with `ps_rk_project=0 ps_strang=0` | C6 | unchanged |
+| f | R5 with `ps_mu=0` | C7 (the jet's shear layer changes, so read M2 against a base run at `ps_mu=0`) | unchanged |
+| g | R5 with `cf_interp=cons`, and with `ps_bl_reflux_e=0` | the interpolator and the co-move inside C3 | unchanged |
+| h | R5 with `ps_wp_contact_taper=1` | whether damping the high-order increment at $\alpha$ jumps removes it (a hint toward a remedy, not a location) | reduced |
+
+- Falsifiers: run a with the defect gone on a single level refutes C1, C2 and C4 as sufficient and puts the search inside C3 (then runs c and g decide which part). Run b with the defect still present at first-order faces under RK3 refutes C2 for R4 and names the stage loop or the fill. Any of e, f changing M1 by more than a factor of three names that operator as a participant.
+- Not predicted: whether run a's single-level jet, four times coarser at the liquid, still forms the trace population; if it has under a tenth of R5's trace mass, `max_level=1` is the reading.
+
+**E4. The ledger: which operator changed the trace liquid's internal energy (a new instrument, default off; then one 2-D run and one short 3-D run).**
+- If E3 leaves more than one candidate, or to confirm the one it names. A dial `PSAMR.ps_trace_ledger` (0): at 1, each level sums over its cells, in four classes of $\alpha_1$ (below $10^{-4}$; to 0.01; to 0.02; above), the change of the liquid's internal energy $m_1 e_1\,dV$ made by each operator, and prints one line per level per step.
+  - For the hydro, from the stage rate that the stage loop already holds (`rkk[s]`, `PSAMR_advance.cpp:965`), with no change inside the kernels: $\dot{(m_1 e_1)} = \dot E_1 - \tfrac12|u|^2\,\dot m_1 - m_1\,(u\cdot\dot p - |u|^2\dot\rho)/\rho$, the formula the cell tracer's `rate_trace` already uses for one cell. Summed over a level this is the hydro's net source of liquid internal energy; transport inside the level cancels.
+  - Split of the hydro's part into face fluctuations, in-cell flux difference, in-cell `sig1` and the limiter's change: three more components written by Pass 3 (`PS_umeth.cpp:1843`) into a scratch array when the dial is on.
+  - For every other operator (resync, folds, floor, relaxation, projection, reflux with co-move, average-down, regrid pass): the sum before and after, around the call.
+  - The reference: the physical source $-\alpha_1 P\,\nabla\!\cdot u$ summed the same way, which is small (about 3 kJ/kg per e-fold of expansion for a liquid).
+- Prediction: on R5, one line of the ledger carries more than 80 % of the fall of the trace liquid's energy between two plotfiles, and under C1 it is the `sig1` component in the classes below 0.01; on base the same line is under a tenth of it. The ledger's total over a step matches the change read from the plotfiles within 5 % (the instrument's own check).
+- Falsifier: no line above 50 %, or the total off by more than 20 %: then the loss is in an operator the ledger does not bracket (the fill and regrid interpolation enter only through the next sum), and the cell tracer takes over.
+- Then, on the named operator only: the cell tracer (`PSAMR.ps_trace_cell`, `ps_trace_level`, `ps_trace_line_dir`; section 6) on a cell picked from E0(b), with the stage dump (`PSAMR.ps_stage_dump`, host builds) for the three stages of the steps in which that cell's $e_1$ falls. This is the J4b method: one cell, every operator, to the line of code.
+
+**E5. A remedy behind a dial, default off, then the proof.** Not planned here beyond its shape, since it depends on what E2 to E4 name. Under C1: the in-cell exchange term built from the same edge values the fluxes use, so that the work taken matches the kinetic energy changed. Under C2: a bound on the edges' specific energy by the neighbours' range, or the trace's energy carried at the donor's specific value. Under C3: the ghost fill's phase energies rebuilt from interpolated specific energies. Whichever it is, the Mac proof is: P3 and P5 exact or within first order's range; E1's 2-D jet at 0 % rootless; the order-4 battery and the two-phase decks bitwise with the dial off, and their convergence orders kept with it on.
+
+### 12.5 The confirmation on the 3-D jet (peart, one GPU)
+
+Two runs to 10.5 ms from step 0, on the deck and overrides of section 9, same binary for both, plotfiles every 20 steps, launched detached:
+- **R5 again with the ledger on** (about 7 h alone): the ledger names the same operator as on the Mac, with more than 80 % of the fall of the liquid's energy on its line. This run can stop at 3 ms (about 2 h) if the line is already clear: J4b saw the drift by step 100.
+- **R5 with the remedy dial on** (about 7 h): M1 at 10.5 ms 0 % rootless and under 1 % sub-triple (base: 0 and 0; R5: 13 and 66); M2 beyond 0.5 m within 20 kJ/kg of base ($-136$ to $-143$; R5: $-319$ to $-321$); M3 within 0.2 kJ/kg of base (113.3; R5: 113.8); liquid mass within 1 %. Falsifier: any of these missed.
+- Read at the same time, not predicted: the head position and the axis gradient against base (section 9's measures). If the head lag goes with the defect, section 8's comparison changes; if it stays, the lag is the reconstruction's own.
+- If both hold: R4 with the remedy (about 4 h) to close its 28 %, then the full order-4 path with the limiter on to 10.5 ms, and only then the 55 ms run (about 2 days).
+
+### 12.6 GPU implications
+
+- E0 to E3: none; no code change. E1 to E3 are Mac host runs; the 3-D isolation runs on the device are not repeated.
+- The ledger (E4): sums over cells, to be written with `amrex::ReduceOps` (sum) so that it runs on the device; one reduction per operator bracket per level per step when the dial is on, none when it is off. The split of the hydro's part needs a three-component scratch array in Pass 3, allocated from the async arena only when the dial is on (memory: three doubles per cell of the box being advanced, negligible beside the edge stores). The printed sums will not agree bitwise between the Mac and the device or between rank counts (the order of a sum); they are read to three digits. The class test on $\alpha_1$ is a branch in the reduction's lambda, no host data.
+- The cell tracer runs on the device (follow-up 31, D1) at the cost of a stream synchronisation per label, for one cell. The stage-rate trace and the stage dump are host builds only: E4's last step is a Mac run, or the 3-D deck on the Mac from a checkpoint for a few steps (the device and the host agree to round-off with the fu33 dials on, section 7).
+- The device still runs through a state with no root unless the failure channel records it (FUTURE_WORK section 0, item 13): a trace liquid with no root is not queried and so is not recorded. The ledger does not change that; M1 from plotfiles stays the measure on the device.
+- A remedy (E5) inside Pass 3 or the reconstruction is kernel code: it gets its own device line (build, the two-level demo, bitwise with the dial off) before 12.5.
+
+### 12.7 What this plan is unsure of
+
+- Whether the jet's defect is C1 or C2 at all. P3 and P5 are real and largest at order 4, but they conserve the liquid's mean and they rank base above R4, which the jet does not. E0(b) and E3 run a are there to decide between the interior and the coarse-fine path before more is built on either.
+- Whether 2-D carries the defect (E1). R4's part did not appear in 2-D by 7.5 ms; R5's is unknown past 3 ms.
+- Why the liquid's energy falls rather than scatters. J4b saw both tails grow (minimum $-462$, maximum $+75$ kJ/kg at step 450) with the mean moving down. The sign is argued in C1 from the structure of the jet, not measured.
+- The Mac binaries used in 12.2 predate the fu33 defaults (2-D jet binary) or sit within minutes of them (1-D and advection binaries); R5 and o4 agreed to the printed digits everywhere, so the limiter's form did not enter, but E1 repeats P6 on a current build.
+- Line numbers are those of the tip `ae7425d1` and move with any edit.
