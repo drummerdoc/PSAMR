@@ -561,11 +561,22 @@ GPU implications: none (existing device binary; post-processing).
   - **The prediction is refuted.** Both causes act and they compound: the order-4 faces raise the spread 27 times under RK2, and RK3 raises it 6 times on order-2 faces and 2.3 times on order-4 faces.
   - The relaxation sub-step's order does nothing here: R5 with `ps_x3f_order=1` gives 99.1, but the relaxation is off in this deck.
   - `ps_wp_order=3` does not exist (abort), so there is no rung between.
-- **Read.**
-  - The phase split of the liquid's energy depends on the frame. It is made by the order-4 faces and amplified by RK3, and it grows faster than the speed.
-  - It is absent at first order and on order-2 faces with RK2. That is the same ranking as the jet: R3 clean, R4 part, R5 most.
-  - Base (the single-step method) shows it too, at 13 to 21 kJ/kg, and base is clean in the jet. So the jet's net loss needs more than this mean-keeping spread. What turns spread into loss is open. The plan's hypothesis is a fixed sign tied to the jet's structure, together with the gate below 0.01 that repairs only one side.
-  - The striped case at 424 m/s is a carrier that takes seconds: a field that starts uniform and goes below the triple point by 5 ms. It is the bed on which to name the operator with the existing tracer.
+- **Read, corrected the same day (found while starting the trace).** The spread above is a minimum and a maximum over every cell with $\alpha_1 > 10^{-6}$. Every extreme sits in cells holding $10^{-6}$ to $10^{-4}$ of liquid by volume, at the cut edges of the stripes and spots. Weighted by mass, nothing moves (scripts `imex_scratch_backup/e2a_rd2.py`, `e2t`):
+
+  | Measure at 5 ms | Every setting, every speed, both forms |
+  |---|---|
+  | Mass-weighted standard deviation of $e_1$ over $\alpha_1 > 10^{-3}$ | 0.06 to 0.86 kJ/kg (order 4: 0.27 at every speed; base, spotted, 424 m/s: 0.86) |
+  | Lowest $e_1$ over $\alpha_1 > 10^{-3}$ | $-170$ kJ/kg (base); order 4 $-164.4$ |
+  | Liquid mass more than 10 kJ/kg from the mean | 0.0 % |
+  | Liquid mass below $-180$ kJ/kg, order 4 at 424 m/s, at any time | 0.00 % |
+
+  - **What E2(a) measured is a real frame dependence, but of the ultra-trace cells only.** It is made by the order-4 faces and amplified by RK3 (the separation table holds for those cells).
+  - **This test bed does not carry the jet's defect.** The jet's bad liquid is mass: 7 % of the liquid at $\alpha_1$ 0.0095 to 0.01 at 2 ms (E0), the bulk of it by 10.5 ms. Here order 4 keeps the liquid above $\alpha_1 = 10^{-3}$ within 2 kJ/kg of its start at every speed.
+  - The ranking of the ultra-trace spreads matching the jet's ranking is therefore not evidence about the jet.
+  - The tracer is not run on this case: it would trace a different, negligible effect.
+  - **What a carrier needs**, from E0: liquid at $\alpha_1 \approx 0.005$ to 0.01 crossing a strong expansion, at the jet's speeds, at the edge of a liquid region. Neither periodic deck has that.
+  - The cheapest carrier known is the jet itself: R5 makes bad mass on level 2 from 1.24 ms. The cell tracer works on a level-2 cell (`ps_trace_level`), with the stage rates on host builds only.
+
 - **(b) The standing shock: not run.** `CO2_RiemannSuite`'s problem keys hold a left state, a right state and one trace level (`prob_parm.H:47-63`), not a second contact. The test needs an addition to that deck's `prob.H`, which is a code change and Marc's.
 
 GPU implications: none (host runs, no code change).
