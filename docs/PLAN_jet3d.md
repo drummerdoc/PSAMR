@@ -243,3 +243,67 @@ Each phase is then inverted on its own branch with the solver's PR equation of s
 - **Wording corrected.** Section 8's "the dense hot liquid is present with or without the limiter" and section 9's "dense liquid at 290 to 427 K" should read: cold (233 to 245 K) dense trace liquid in vapour at 290 to 427 K.
 
 No code change. GPU implications: none.
+
+## 11. J5: inflow, heat and the trace liquid's energy (16 December 2026, Marc's word)
+
+Asked: is the order-4 jet correct? Sections 8 to 10 showed that it differs from order 2. They did not show which jet is right. This is a read-only survey of the existing plotfiles; no runs. Four new scripts, in `Exec/CO2_PipeBreak/`:
+- `plane_flux.py`: mass flow through planes $x$ = const;
+- `energy_survey.py`: domain mass, energy and gas above 285 K, by $x$;
+- `hot_gas.py`: what that gas is, per level;
+- `phase_energy.py`: each phase's mass and internal energy by $x$, plus a mass-weighted sample of the liquid wherever $\alpha_1 > 10^{-6}$, inverted on its branch with `pr_eval`.
+
+**A correction first.** The "inventory" of `j5_compare.py` (sections 8 and 9) is the liquid mass, $\sum \alpha_1\rho_1\,dV$, not the total mass: 86 kg/s of liquid inflow times 10.5 ms is its 0.90 kg.
+
+**Inflow: the same.** At all 13 paired times from 16.9 to 55 ms, both orders pass the same mass through the inlet plane:
+
+| | Through the jet | Liquid | Total |
+|---|---|---|---|
+| Order 4 | 318.9 kg/s | 85.96 kg/s | 364.1 kg/s |
+| Order 2 | 319.3 kg/s | 86.13 kg/s | 363.7 kg/s |
+
+The same holds at 10.5 ms for base and R1 to R5, within 0.3 %. The flow through planes at 0.02, 0.05, 0.1 and 0.2 m agrees within 1 to 2 %. The head lag does not start at the inlet.
+
+**Heat: order 4 makes hot gas.**
+- At 55 ms the order-4 domain holds 61 kg of gas above 285 K (1.39 m³, 35 % of the domain, 64 % of it between 2 and 3 m). Order 2 holds 0.17 kg.
+- That gas is jet fluid (liquid traces up to $\alpha_1 = 0.013$). It sits at ambient pressure (1.92 to 2.01 MPa), moves slowly (median 43 m/s) and lies mostly on level 0, at 285 to 295 K.
+- The gas beyond 1.5 m is at 263 to 280 K in order 2 and 279 to 295 K in order 4. Nothing entering the domain is above 280 K, and expansion to 20 bar should cool the jet fluid, as order 2's does.
+- The hot volume grows with time: 0.09 m³ in R5 at 10.5 ms, 0.71 at 36 ms, 1.39 at 55 ms.
+- The order-4 domain holds 4.8 kg less mass at 55 ms (176.1 against 180.9 kg), as hotter gas at the same pressure is less dense.
+
+**Where the heat comes from: the trace liquid's energy.** Each phase's internal energy, summed over the domain, by $x$:
+
+| | Order 2, 55 ms | Order 4, 55 ms | Base, 10.5 ms | R4 | R5 |
+|---|---|---|---|---|---|
+| Liquid mass (kg) | 4.08 | 4.80 | 0.90 | 0.90 | 0.90 |
+| Liquid mean $e_1$ (kJ/kg) | −141 | −341 | −133 | −178 | −281 |
+| Liquid $e_1$ beyond 0.5 m | −135 to −143 | −345 to −352 | −136 to −143 | −185 to −207 | −319 to −321 |
+| Vapour mean $e_2$ (kJ/kg) | 112.3 | 116.3 | 113.3 | 113.4 | 113.8 |
+| Vapour $e_2$, 2 to 3 m | 112.3 | 118.7 | | | |
+
+Up to 0.25 m the two orders agree ($e_1 \approx -100$ kJ/kg). From 0.25 to 0.5 m, where section 10's liquid core ends, the order-4 liquid energy falls, and the vapour energy rises downstream of that.
+
+**What that liquid is.** The liquid is sampled by mass wherever $\alpha_1 > 10^{-6}$ (0.4 to 0.9 million cells) and inverted on the liquid branch. Recall that PR liquid at the triple point is $-225$ kJ/kg.
+
+| Share of liquid mass | Order 2, 55 ms | Order 4, 55 ms | Base, 10.5 ms | R4 | R5 |
+|---|---|---|---|---|---|
+| at $\alpha_1 < 0.02$ | 94 % | 98 % | 70 % | 74 % | 87 % |
+| below $-225$ kJ/kg | 0 % | 97 % | 0 % | 25 % | 76 % |
+| below the triple point (rooted) | 0 % | 16 % | 0 % | 28 % | 66 % |
+| **with no liquid root at all** | **0 %** | **81 %** | **0 %** | **0.4 %** | **13 %** |
+| Mass-weighted $T_1$ of rooted trace liquid | 264 K | 57 K | 261 K | 223 K | 134 K |
+
+The order-4 liquid with no root has $\rho_1 \approx 760$ kg/m³ at $e_1 \approx -350$ kJ/kg and $\alpha_1 \approx 0.004$, spread over 0.9 to 3.6 m. In every run the liquid with $\alpha_1 > 0.02$ is valid (255 to 275 K).
+
+**Read.**
+- **The order-4 jet is not correct.**
+  - The liquid it carries below $\alpha_1 = 0.02$, which is almost all of its liquid downstream of 0.5 m, holds energies no liquid state of the model can have: 81 % of the liquid mass at 55 ms has no liquid root.
+  - The vapour around it is correspondingly hotter, by 4 to 6 kJ/kg (7 to 15 K), and fills the downstream domain.
+  - Between the phases energy is shifted, not lost: the liquid is down about 1 MJ against order 2, the vapour up about 0.7 MJ on less mass.
+  - Order 2 makes none of this.
+- **This is a defect, not a question of resolution.** The phase-energy split of trace liquid goes wrong on the order-4 path. The mass limiter is not the cause: R5 has it, with 13 % of the liquid rootless by 10.5 ms. Method-of-lines stepping with RK3 on the order-2 reconstruction already has part of it: R4 has 28 % of the liquid below the triple point.
+- **The same class as follow-up 24.** That was a trace phase energy corrupted while the phase masses were right, there by the coarse-fine reflux.
+- **Effect on the head lag not shown.** Whether the hot downstream gas (lower density, higher sound speed, less mass) causes the head lag, or only goes with it, is not shown.
+- **Sections 8 to 10 read differently now.** The cold dense liquid of section 10 is the visible tip ($\alpha_1$ just over 0.02) of a corruption that is mostly below the Independent threshold, where `j5_compare` does not look.
+- **Not located.** Which operator on the order-4 path lowers the trace liquid's energy (reconstruction, stage update, relaxation or reflux at fine-coarse faces) is not located.
+
+No code change. GPU implications: none for this read. Every order-4 result on the jet (J4, J5) carries this defect until it is fixed.
