@@ -670,3 +670,34 @@ GPU implications: none (host runs, no code change).
   Both are next. A change to the projection is a solver change and Marc's.
 
 GPU implications: none so far (a host run of existing code; the CPU and device runs agree at the traced cell).
+
+#### R5 with the stage projection off, 16 December (peart GPU, `demo3_3d_L4_m6_e0b/R5np`)
+
+- **Set-up.** R5 exactly (same binary, `tip.ex` from c50c9e02; same settings), with `PSAMR.ps_rk_project=0` added, to 2 ms, a plotfile every 10 steps.
+- **Prediction** (stated before running): little or no liquid below $-160$ kJ/kg by 2 ms, and no pile-up at $\alpha_1 = 0.0099$. **Falsifier:** a quarter or more of R5's bad liquid mass.
+  - Correction to the stated baseline: I wrote "about 20 % of R5's liquid". That figure was the gate-test run's band share (R5g). R5's own figures are in the table below.
+- **Result at 2 ms:**
+
+  | | R5 | R5, projection off |
+  |---|---|---|
+  | Liquid below $-160$ kJ/kg | 358 cells, $1.95\times10^{-4}$ kg (7.0 % of the band $\alpha_1$ 0.0095 to 0.01) | 0 at every plotfile to 2 ms |
+  | Below $-225$ | 32 cells, $2.3\times10^{-5}$ kg | 0 |
+  | Below $-140$ | 1080 cells, $5.2\times10^{-4}$ kg | 0 |
+  | Below $-120$ | $1.31\times10^{-2}$ kg | $1.09\times10^{-2}$ kg |
+  | Below $-110$ | $5.64\times10^{-2}$ kg | $5.49\times10^{-2}$ kg |
+  | Liquid in the band $\alpha_1$ 0.0095 to 0.01 | $1.75\times10^{-3}$ kg | $1.48\times10^{-3}$ kg |
+  | Total liquid | 0.1668 kg | 0.1668 kg |
+  | Steps to 2 ms, run time | 234, 1968 s | 234, 1038 s |
+
+- **The prediction holds; the falsifier is not met.** With the stage projection off the bad trace liquid is gone, and every bar from $-140$ down is empty.
+- What is left is the same in both runs: the mass between $-110$ and $-120$ is within 4 %, and between $-120$ and $-140$ R5 has about 20 % more. Whether that is physical cold liquid or something else has not been checked against order 2.
+- So the stage projection onto mechanical equilibrium is the generator of the jet's defect, as the trace said.
+- The projection also costs about half of R5's run time on the device here.
+- **Not shown:**
+  - the order-4 jet without the projection to 10.5 ms, and against order 2 (head position, liquid energies, rootless share);
+  - why the projection's energy update removes energy from a liquid in tension;
+  - whether the projection is needed for what it was added for (each stage a convex combination of admissible steps, DESIGN H-8).
+
+  Its default (1 under order 4) and any change to it are Marc's.
+
+GPU implications: none (no code change; a dial of existing code, run on the device).
