@@ -806,3 +806,52 @@ GPU implications: none (no code change; a dial of existing code, run on the devi
   Any such change is a solver change and Marc's.
 
 GPU implications: none (an off-line replay; no solver change).
+
+#### The fix, `PSAMR.ps_pr_closure=1`, on the jet (17 December; peart, code 80246a42)
+
+- **Set-up.**
+  - The fix is the pressure projection as equations (`docs/DESIGN_ps_pr_closure.md`, dc336186). Dial 1 applies it to the stage projection only.
+  - Two runs, each R5 exactly plus `PSAMR.ps_pr_closure=1`, from a fresh build of 80246a42 (gnu):
+    - **R5tprc:** the traced host run, 64 ranks, to level-0 step 150. It traces cell (27, 106, 104) on level 2 as R5t did.
+    - **R5prc:** the GPU run to 2 ms, a plotfile every 10 steps.
+  - The first GPU attempt failed at start-up with "out of memory": another job held 73.5 of the device's 98 GB. Its folder is `R5prc_oom`. The run was relaunched once the device was free.
+- **Predictions** are those of DESIGN section 8, stated before the runs.
+- **2. The jet trace: holds.** Levels 420 to 599, cell offset 0, by `ledger.py`:
+
+  | | R5t (walk) | R5tprc (dial 1) |
+  |---|---|---|
+  | Projection's summed $\Delta e_1$ | $-1882.5$ kJ/kg (360) | $+0.001$ kJ/kg (360) |
+  | Hydro's summed $\Delta e_1$ | $+1798.6$ kJ/kg | $-10.2$ kJ/kg |
+  | Projection's summed $\Delta\rho_1$ | $+6622$ kg/m³ | $+1.2$ kg/m³ |
+  | Cell at step 592: $\alpha_1$, $\rho_1$, $e_1$ | 0.00996, 1074 kg/m³, $-175.9$ kJ/kg | 0.0148, 898 kg/m³, $-108.5$ kJ/kg |
+  | Host run time to step 150 | 1698 s | 1244 s |
+
+  The bar was within 5 kJ/kg of zero. The hydro's large returns (+1799) were its answer to the projection's overshoot; with the overshoot gone they are gone too.
+- **3. R5 to 2 ms: holds.** By `bad_trace.py` and `alpha_hist.py`:
+
+  | | R5 | Projection off (R5np) | Dial 1 (R5prc) |
+  |---|---|---|---|
+  | Liquid below $-160$ kJ/kg | 358 cells, $1.95\times10^{-4}$ kg | 0 at every plotfile | 0 at every plotfile (25) |
+  | Below $-225$ | 32 cells | 0 | 0 |
+  | Below $-140$ | 1080 cells | 0 | 0 |
+  | Below $-120$ at 2 ms | $1.31\times10^{-2}$ kg | $1.093\times10^{-2}$ kg | $1.093\times10^{-2}$ kg |
+  | Below $-110$ at 2 ms | $5.64\times10^{-2}$ kg | $5.489\times10^{-2}$ kg | $5.484\times10^{-2}$ kg |
+  | Liquid in the band $\alpha_1$ 0.0095 to 0.01 | $1.75\times10^{-3}$ kg | $1.48\times10^{-3}$ kg | $1.45\times10^{-3}$ kg |
+  | Total liquid | 0.1668 kg | 0.1668 kg | 0.1668 kg |
+  | Steps to 2 ms, device run time | 234, 1968 s | 234, 1038 s | 234, 1056 s |
+
+  With the projection kept on and fixed, the liquid's energies match the projection-off run to 0.1 % in every band.
+- **6. Cost: holds.** 1056 s against 1038 s with the projection off and 1968 s today. The fixed projection costs 2 % of the run where the walk cost 47 %.
+- **5. Failures: not checked.** The `proj_fail_*` counters print only with `PSAMR.ps_diag_mass=1` on a host build. None of these runs set it.
+- **4. and 7.** The run to 10.5 ms (rootless share, head lag) has not been made.
+- **Read.** The fix removes the jet's energy defect while keeping the projection. To 2 ms it is indistinguishable from turning the projection off, at the same cost.
+- **Not shown:**
+  - the failure counters (prediction 5);
+  - the run to 10.5 ms against order 2;
+  - prediction 1 (dial 0 bitwise on the regression decks and references) on this build: Fable checked five 1-D order-4 decks, not the full cycle;
+  - the reaction step's floored-residual refusals;
+  - the GERG backend's floor.
+
+  The default of `ps_pr_closure` is Marc's. If it becomes 1, the order-4 references change and must be re-recorded.
+
+GPU implications: the dial travels in `eos.dials` and runs on the device; R5prc is that test. The one 3-D CUDA compile of `PSAMR_advance.cpp` took about an hour in ptxas, at 28 GB of memory, likely because the new kernel is inlined into every caller of `ps_pressure_relax_cell`.
