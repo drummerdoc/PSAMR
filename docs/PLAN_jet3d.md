@@ -701,3 +701,61 @@ GPU implications: none so far (a host run of existing code; the CPU and device r
   Its default (1 under order 4) and any change to it are Marc's.
 
 GPU implications: none (no code change; a dial of existing code, run on the device).
+
+#### The order-4 jet with the stage projection off, to 10.5 ms (17 December; peart GPU, `demo3_3d_L4_m6_j5iso/O4np`)
+
+- **Set-up.** The full order-4 path, as the original order-4 run, with the mass limiter on (`ps_wp_mass_pos=1`) and `PSAMR.ps_rk_project=0`. The binary is `tip.ex` (c50c9e02), to 10.5 ms, with a plotfile every 20 steps. job_info confirms both settings. It is compared against base (`demo3_3d_L4_m6_o2_same`) and R5 (section 9), with the same scripts.
+- **Predictions** (stated before running):
+  - (a) it reaches 10.5 ms without abort, NaN or collapse;
+  - (b) no liquid below $-160$ kJ/kg at any plotfile, and under 1 % of the liquid with no root at 10.5 ms (R5 13 %, base 0 %);
+  - (c), weaker: the head within 3 base cells of order 2, and the axis gradient ratio closer to 1 than R5's 1.6 to 3.5.
+- **(a) holds.** 1346 steps, exit 0, no failure line. It took 19 663 s, or 14.6 s per level-0 step, against R5's 20.5 s.
+- **(b): the liquid is as valid as order 2's. The first half of (b) fails as written, but its bar was wrong.**
+
+  Liquid at 10.5 ms, sampled by mass wherever $\alpha_1 > 10^{-6}$ (`phase_energy.py`, inverted with `pr_eval`):
+
+  | | Base (order 2) | Order 4, projection off | R5 (projection on) |
+  |---|---|---|---|
+  | Liquid mass | 0.898 kg | 0.892 kg | 0.894 kg |
+  | Mean $e_1$ | $-133$ kJ/kg | $-135$ kJ/kg | $-281$ kJ/kg |
+  | $e_1$ beyond 0.5 m | $-136$ to $-143$ | $-139$ to $-145$ | $-319$ to $-321$ |
+  | Trace liquid ($\alpha_1<0.02$): mass, $e_1$, $T_1$ | 0.625 kg, $-139$, 261 K | 0.662 kg, $-142$, 259 K | 0.775 kg, $-308$, 134 K |
+  | No liquid root | 0 % | **0 %** | 13.3 % |
+  | Below the triple point | 0 % | 0 % | 66 % |
+  | Below $-225$ kJ/kg | 0 % | 0 % | 76 % |
+  | Below $-160$ kJ/kg | 1.24 % | 1.65 % | 82 % |
+  | Below $-150$ kJ/kg | 13.4 % | 14.0 % | 83 % |
+  | Coldest $e_1$ sampled | $-357$ | $-181$ | $-868$ |
+  | Vapour mean $e_2$ | 113.3 kJ/kg | 113.3 kJ/kg | 113.8 kJ/kg |
+
+  - Liquid below $-160$ kJ/kg appears from 5.2 ms. It grows to 0.015 kg (26 000 cells, mostly level 2) by 10.5 ms. Below $-225$ it never exceeds 66 cells and $1.5\times10^{-7}$ kg.
+  - Order 2 has the same share below $-160$ at 10.5 ms (1.24 % against 1.65 %), and a colder extreme. So that liquid is the jet's own cold liquid, not a second generator.
+  - The $-160$ bar was set from R5's first 2 ms, before any liquid had cooled that far, and it is not a defect test after about 5 ms. The 7.6 ms reading I gave Marc on 16 December ("not just stray cells", 66 % near a level edge) is withdrawn in that sense.
+  - The prediction that counts, under 1 % rootless, holds: 0 %, the same as order 2.
+- **(c) fails: the head lag and the steep gradient stay.**
+
+  | Time (ms) | 1.7 | 3.3 | 4.8 | 6.4 | 7.9 | 9.4 | 10.5 |
+  |---|---|---|---|---|---|---|---|
+  | Head behind order 2, projection off (base cells) | 0 | 2 | 3 | 4 | 5 | 6 | 6 |
+  | Axis gradient ratio to order 2, projection off | 1.6 | 3.5 | 4.1 | 3.0 | 1.9 | 3.1 | 3.0 |
+  | R5's head lag (base cells, its own times) | 0 | 2 | 1 | 0 | 5 | 5 to 10 | 9 |
+  | R5's axis gradient ratio | 1.6 | 3.5 | 3.3 | 3.2 | 2.1 | 2.9 to 3.5 | 2.4 |
+
+  - For comparison, R4 lags by 1 to 2 cells (ratio 1.1 to 1.3) and R3 by 0 (ratio 1.0).
+  - The liquid inventory is within 0.3 to 2 % of order 2's at every pair.
+  - The head still lags by 6 cells at 10.5 ms, against R5's 9, and the gradient at $x \approx 0.13$ to 0.14 m stays 3 times order 2's.
+  - So the head lag and the steeper expansion near the nozzle are not caused by the energy defect or the hot gas. They belong to the order-4 reconstruction itself (R5 and this run differ from R4 in the reconstruction and from R3 in the stepping as well).
+  - Whether order 4 or order 2 is nearer the converged jet there is not shown. Only a resolution study can say that.
+- **Read.**
+  - With the stage projection off, the order-4 jet's liquid and vapour energies match order 2's at 10.5 ms. No liquid lacks a root, none is below the triple point, and the vapour is no hotter.
+  - The defect of section 11 is the stage projection's, over the whole run and not only at the start.
+  - The run is 30 % cheaper per step than R5.
+  - The order-4 jet still differs from order 2 in head position and near-nozzle gradient. That difference is not a defect shown so far.
+- **Not shown:**
+  - why the projection's energy update removes energy from a liquid in tension;
+  - whether the projection is needed for what it was added for (DESIGN H-8). Every earlier order-4 verification ran with it on (the default under order 4);
+  - which of order 4 or order 2 is right about the head and the near-nozzle gradient.
+
+  The projection's default and any change to it are Marc's.
+
+GPU implications: none (no code change; a dial of existing code, run on the device).
