@@ -759,3 +759,50 @@ GPU implications: none (no code change; a dial of existing code, run on the devi
   The projection's default and any change to it are Marc's.
 
 GPU implications: none (no code change; a dial of existing code, run on the device).
+
+#### Why the projection drains a liquid in tension (17 December; off-line replay, Mac)
+
+- **Method.** A new harness, `Exec/CO2_PipeBreak/proj_walk.cpp`, replays the stage projection's Newton walk (`hem::ps_pressure_relax_cell`, `hem_relax_x3.H:83` to 340) on one cell, against the solver's own PR branch inversion, and prints every iterate. It is fed the traced cell's "post resync" states from the jet trace (R5t, L2 (27, 106, 104)).
+  - It reproduces the trace's "post projection" state to every printed digit. At step 527, stage 1, that is $\alpha_1$ 0.0093839373, $e_1$ $-147\,119.9$, $e_2$ $87\,132.3$.
+  - Over all 72 projection hits of steps 420 to 599 it gives $-1882.5$ kJ/kg, the trace's sum exactly.
+- **The walk at step 527, stage 1.** On entry, $\rho_1$ is 957.8 kg/m³ and $e_1$ is $-128.1$ kJ/kg. The liquid is in tension, so its pressure sits at the EOS's positive floor, $P_1 = 1000$ Pa (`hem_pr_state.H:488` to 503). The vapour is at 14.18 bar.
+
+  | Iterate | $\alpha_1$ | $\rho_1$ (kg/m³) | $P_1$ | $T_1$ | $P_I$ charged on the step from it | $e_1$ after (kJ/kg) |
+  |---|---|---|---|---|---|---|
+  | 0 | 0.010045 | 957.8 | 0.01 bar (floor) | 262 K | 7.1 bar, step capped at $0.3\,\alpha$ | $-127.9$ |
+  | 1 | 0.007031 | 1368 | 3354 bar | 340 K | 1684 bar | $-140.2$ |
+  | 2 | 0.007735 | 1244 | 1301 bar | 307 K | 658 bar | $-145.6$ |
+  | 3 | 0.008523 | 1129 | 431 bar | 279 K | 223 bar | $-147.0$ |
+  | 4 to 8 | to 0.009384 | to 1025 | to 14.84 bar | to 256 K | 61, 19, 15 bar | $-147.1$ |
+
+- **The cause.**
+  - With $P_1$ at the floor, the liquid's pressure is flat in $\alpha_1$. The finite-difference slope sees only the vapour: $-1.6\times10^6$ Pa where the liquid's own is about $-3\times10^{10}$.
+  - So the first Newton step is the full cap, $0.3\,\alpha_1$. It compresses the liquid by 30 %, to 3354 bar and 340 K, and charges it the work at $P_I = (P_1+P_2)/2 = 7$ bar.
+  - The walk then expands the liquid back. Each step pays the work at the pressure at its start, 1684, 658, 223 bar, while the pressure falls during the step.
+  - The compression came nearly free and the expansion is paid at the top of each step. The liquid ends 19.0 kJ/kg lower and 6 K colder, with its entropy down 73 J/(kg K); the vapour gains the same energy.
+  - The update $e_k \mathrel{-}= P_I\,\delta\alpha_k/m_k$ (left end point, explicit) conserves the total, but its split depends on the path. A path that overshoots by a factor of 40 in $\delta\alpha$ and comes back gives a different split.
+- **The end state depends on the step cap; the same entry state, replayed:**
+
+  | `step_cap_frac` | Final $\rho_1$ | $\Delta e_1$ | $T_1$ | $P$ |
+  |---|---|---|---|---|
+  | 0.3 (the code's) | 1025.3 | $-19.04$ kJ/kg | 256.4 K | 14.84 bar |
+  | 0.1 | 969.1 | $-1.16$ | 263.7 K | 14.22 bar |
+  | 0.03 | 965.5 | $-0.07$ | 264.1 K | 14.18 bar |
+  | 0.01 down to 0.0003 | 965.3 | $+0.003$ to $+0.008$ | 264.1 K | 14.18 bar |
+
+  The walk converges, as the cap shrinks, to a 0.8 % compression of the liquid that brings it to the vapour's 14.18 bar and changes $e_1$ by under 10 J/kg.
+- **All 72 hits are this.** Every one entered with the liquid at the pressure floor. The sum is $-1882.5$ kJ/kg at cap 0.3 and $+0.8$ kJ/kg at cap 0.001, each hit replayed from its traced entry state. That is not a rerun: the states after a small-cap hit would differ.
+- **Read.**
+  - The stage projection removes energy from a liquid in tension because the pressure floor hides the liquid's stiffness from the Newton slope. The capped first step then overshoots into extreme compression, and the explicit work quadrature does not undo that overshoot on the way back.
+  - The operator as designed, an instantaneous $P_1 = P_2$ with interfacial work at $P_I$, would leave this liquid almost untouched.
+  - Two of the code's choices combine to cause it:
+    - the floor on $P_1$, made for a mixture rule (`hem_pr_state.H:488` comment);
+    - the cap of $0.3\,\alpha$, a fraction of the volume and not of the liquid's density change.
+  - The reaction step's relaxation (X3F, mode 6) does not use this walk, which may be why the defect is the stage projection's alone. That is not checked.
+- **Not shown:**
+  - whether a fix to the walk (any of: a slope that sees through the floor, a cap on the density change, the work at the step's end or mid point) removes the jet's defect in a run;
+  - whether the reaction step's relaxation or the mode-0 relaxation elsewhere meets the same walk.
+
+  Any such change is a solver change and Marc's.
+
+GPU implications: none (an off-line replay; no solver change).
