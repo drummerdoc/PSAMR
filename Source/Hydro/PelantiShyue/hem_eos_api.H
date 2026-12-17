@@ -74,6 +74,7 @@ struct PsPhase {
     double dPdrho = 0.0;   // (dP/drho)_T, (dP/dT)_rho, (de/drho)_T: forward query only
     double dPdT   = 0.0;
     double dedrho = 0.0;
+    double P_nf  = 0.0;    // forward query only: the pressure before the EOS's positive floor (= P where the floor is inert)
     bool   valid = false;  // false if EOS query failed (safe default)
 };
 
@@ -141,10 +142,10 @@ inline void ps_eos_phase_state(int phase, double rho, double e, PsPhase& ph)
 AMREX_GPU_HOST_DEVICE
 inline void ps_eos_phase_state_rT(int phase, double rho, double T, PsPhase& ph)
 {
-    amrex::Real P, E, S, Cs, Cv, dPr, dPT, der;
+    amrex::Real P, E, S, Cs, Cv, dPr, dPT, der, Pnf;
     const Phase3 ph3 = (phase == 1) ? Phase3::Liquid : Phase3::Vapor;
     ph.rho = rho; ph.T = T;
-    if (!EOS::RTY2PESCv_phase(amrex::Real(rho), amrex::Real(T), ph3, P, E, S, Cs, Cv, &dPr, &dPT, &der)) {
+    if (!EOS::RTY2PESCv_phase(amrex::Real(rho), amrex::Real(T), ph3, P, E, S, Cs, Cv, &dPr, &dPT, &der, &Pnf)) {
         ph.e = 0.0; ph.P = 0.0; ph.c = 0.0; ph.h = 0.0; ph.s = 0.0; ph.g = 0.0; ph.cv = 0.0;
         ph.valid = false;
         return;
@@ -157,6 +158,7 @@ inline void ps_eos_phase_state_rT(int phase, double rho, double T, PsPhase& ph)
     ph.c  = double(Cs);
     ph.cv = double(Cv);
     ph.dPdrho = double(dPr); ph.dPdT = double(dPT); ph.dedrho = double(der);
+    ph.P_nf = double(Pnf);
     ph.valid = std::isfinite(P) && P > 0.0 && std::isfinite(T) && T > 0.0 && Cv > 0.0;
 }
 
@@ -202,6 +204,7 @@ inline bool ps_eos_T_seeded(int phase, double rho, double e, double T_seed,
 struct PsKernelDials {
     double single_phase_threshold = 0.0;   // PSAMR.ps_single_phase_threshold
     int    pr_fd1                 = 0;     // PSAMR.ps_pr_fd1
+    int    pr_closure             = 0;     // PSAMR.ps_pr_closure
     int    mt_bootstrap           = 0;     // PSAMR.ps_mt_bootstrap
     double mt_step_frac           = 0.0;   // PSAMR.ps_mt_step_frac
     double mt_alpha_thr           = 0.0;   // PSAMR.ps_mt_alpha_thr
@@ -455,6 +458,16 @@ inline double ps_single_phase_threshold_default() {
     return t;
 }
 inline int    ps_dial_pr_fd1()          { static const int    v = ps_dial_int ("ps_pr_fd1",          0);    return v; }
+//  PSAMR.ps_pr_closure (0): which kernel answers hem::ps_pressure_relax_cell.
+//    0 = the alpha walk (Newton on alpha_1, the interfacial work booked
+//        step by step along the walk), as before, every caller.
+//    1 = the stage projection (PSAMR.ps_rk_project) alone uses the
+//        pressure projection hem::ps_pressure_project_cell: the end state
+//        defined by P1 = P2 and the work at P_mid = (P_I,entry + P_end)/2,
+//        the reaction step's own closure (hem_relax_x3f.H), solved on the
+//        forward EOS, independent of the route the solve takes.
+//    2 = every caller of hem::ps_pressure_relax_cell uses it.
+inline int    ps_dial_pr_closure()      { static const int    v = ps_dial_int ("ps_pr_closure",      0);    return v; }
 inline int    ps_dial_mt_bootstrap()    { static const int    v = ps_dial_int ("ps_mt_bootstrap",    1);    return v; }
 inline double ps_dial_mt_step_frac()    { static const double v = ps_dial_real("ps_mt_step_frac",   -1.0);  return v; }
 inline double ps_dial_mt_alpha_thr()    { static const double v = ps_dial_real("ps_mt_alpha_thr",   5.0e-3); return v; }
@@ -481,6 +494,7 @@ inline PsKernelDials ps_kernel_dials()
     PsKernelDials d;
     d.single_phase_threshold = ps_single_phase_threshold_default();
     d.pr_fd1            = ps_dial_pr_fd1();
+    d.pr_closure        = ps_dial_pr_closure();
     d.mt_bootstrap      = ps_dial_mt_bootstrap();
     d.mt_step_frac      = ps_dial_mt_step_frac();
     d.mt_alpha_thr      = ps_dial_mt_alpha_thr();

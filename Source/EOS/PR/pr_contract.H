@@ -279,15 +279,18 @@
                        amrex::Real& P, amrex::Real& E, amrex::Real& S,
                        amrex::Real& Cs, amrex::Real& Cv,
                        amrex::Real* dPdrho_T = nullptr, amrex::Real* dPdT_rho = nullptr,
-                       amrex::Real* dedrho_T = nullptr)
+                       amrex::Real* dedrho_T = nullptr,
+                       amrex::Real* P_nofloor = nullptr)   // the pressure before the positive floor
   {
       if (!(T >= amrex::Real(1.0)) || !(T <= amrex::Real(5000.0)) || !(R > amrex::Real(0.0)))
           return false;
       const hem::PRFluid f = co2_fluid();
       const amrex::Real v_m = hem::v_PR_from_rho(f, R);
       amrex::Real dPdv_T = amrex::Real(0), dPdT_v = amrex::Real(0), P_raw = amrex::Real(0);
+      amrex::Real P_nf = amrex::Real(0);
       int extended = 0;
-      const hem::State s = hem::state_from_T_v(f, T, v_m, phase, false, &dPdv_T, &dPdT_v, &P_raw, &extended);
+      const hem::State s = hem::state_from_T_v(f, T, v_m, phase, false, &dPdv_T, &dPdT_v, &P_raw, &extended, &P_nf);
+      if (P_nofloor) *P_nofloor = P_nf;
       amrex::Real e_dep, s_dep, cv_dep;
       hem::departureFunctions(f, T, v_m, e_dep, s_dep, cv_dep);
       P = s.P; E = s.e; S = s.s; Cs = s.c;

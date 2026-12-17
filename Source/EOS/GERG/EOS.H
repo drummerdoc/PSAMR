@@ -597,11 +597,13 @@ namespace EOS {
                        amrex::Real& P, amrex::Real& E, amrex::Real& S,
                        amrex::Real& Cs, amrex::Real& Cv,
                        amrex::Real* dPdrho_T = nullptr, amrex::Real* dPdT_rho = nullptr,
-                       amrex::Real* dedrho_T = nullptr)
+                       amrex::Real* dedrho_T = nullptr,
+                       amrex::Real* P_nofloor = nullptr)   // this backend reports its pressure as it is
   {
       if (!(T >= fwd_T_min()) || !(T <= fwd_T_max()) || !(R > amrex::Real(0.0)))
           return false;
       const gerg::State s = gerg::state_TR_phase(double(T), double(R), g_phase(phase));
+      if (P_nofloor) *P_nofloor = amrex::Real(s.P);
       P = amrex::Real(s.P); E = amrex::Real(s.e); S = amrex::Real(s.s);
       Cs = amrex::Real(s.c); Cv = amrex::Real(s.cv);
       if (dPdrho_T) *dPdrho_T = amrex::Real(s.dPdrho_T);

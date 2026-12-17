@@ -59,6 +59,10 @@ struct PsPressureRelaxParams {
     //  discarded walk leaves the cell unprojected (1e-4 of alpha_1).  0 =
     //  the walk is discarded, as before.
     double stall_accept = 0.0;
+    //  Set by the stage projection's caller (ps_apply_mechanical_projection):
+    //  under PSAMR.ps_pr_closure=1 only such a call takes the pressure
+    //  projection (ps_pressure_project_cell); under 2 every call does.
+    bool   stage_proj = false;
 };
 
 // Instantaneous mechanical relaxation (Saurel-Petitpas-Berry): Newton on
@@ -79,12 +83,274 @@ enum PsRelaxFail {
     PSR_SLOPE = 3,      // no usable dP/dalpha even with one-sided + shrink
     PSR_MAXITER = 4     // did not converge within max_iter
 };
+// ---------------------------------------------------------------------
+//  The pressure projection (PSAMR.ps_pr_closure; docs/PLAN_jet3d.md
+//  section 12): the same operator as ps_pressure_relax_cell below --
+//  P1 = P2 at fixed phase masses, the interfacial work moving the phase
+//  energies equally and oppositely -- with the end state DEFINED by
+//  equations in the entry state, not by the route of a walk:
+//
+//      P_1(rho_1', T_1') = P_2(rho_2', T_2')
+//      m_1 e_1(rho_1', T_1') = m_1 e_1 - W,   m_2 e_2(rho_2', T_2') = m_2 e_2 + W
+//      W = P_mid (alpha_1' - alpha_1),   P_mid = (P_I + P')/2,
+//      P_I = (P_1 + P_2)/2 at entry,  P' = (P_1' + P_2')/2 at the end
+//
+//  which is the entry projection of the flattened reaction operator
+//  (hem_relax_x3f.H, n = 3) and the Saurel-Petitpas-Berry closure.  One
+//  Newton in z = (alpha_1', T_1', T_2') on the forward EOS (no inversion
+//  inside the iteration), analytic Jacobian, the 30 % step caps and the
+//  line search of X3F, a finite-difference Jacobian as the retry.
+//
+//  Two things differ from the X3F entry projection, both about a phase
+//  whose pressure the EOS has floored (a liquid in tension reports
+//  P_pos_floor, hem_pr_state.H):
+//    (1) the balance P_1 = P_2 is asked of PsPhase::P_nf, the pressure
+//        before the floor, so the solve sees how far the liquid is from
+//        the vapour and how stiff it is.  The solution has P_1 = P_2
+//        above the floor, where P_nf = P: the floor changes no answer.
+//    (2) the work uses the floored (model) pressures, and a floored
+//        phase contributes no slope to dW in the Jacobian, as it
+//        contributes none to W.
+//  The alpha walk met the floor as a flat liquid pressure: its slope saw
+//  the vapour alone, its first step was the full cap, and the work booked
+//  along that route did not return on the way back (the order-4 jet's
+//  trace-liquid defect).
+//
+//  Contract as ps_pressure_relax_cell: true = converged and U written
+//  (U[0], U[4], U[5]; mixture energy exact); false = U untouched, the
+//  cause in *out_reason.  A cell already at P1 = P2 within tol_P_rel on
+//  entry returns as the walk does, by the same test and the same
+//  write-back.  Device-safe: fixed-size locals, every loop bounded
+//  (max_iter Newton steps, 10 halvings each, one Jacobian retry).
+// ---------------------------------------------------------------------
+namespace ps_pp_detail {
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+bool solve3(double A[3][3], double b[3], double x[3])
+{
+    for (int c = 0; c < 3; ++c) {
+        int pv = c;
+        for (int r = c + 1; r < 3; ++r) if (std::abs(A[r][c]) > std::abs(A[pv][c])) pv = r;
+        if (!(std::abs(A[pv][c]) > 1.0e-300)) return false;
+        if (pv != c) {
+            for (int k = 0; k < 3; ++k) { const double t = A[c][k]; A[c][k] = A[pv][k]; A[pv][k] = t; }
+            const double t = b[c]; b[c] = b[pv]; b[pv] = t;
+        }
+        for (int r = c + 1; r < 3; ++r) {
+            const double f = A[r][c] / A[c][c];
+            for (int k = c; k < 3; ++k) A[r][k] -= f * A[c][k];
+            b[r] -= f * b[c];
+        }
+    }
+    for (int r = 2; r >= 0; --r) {
+        double sum = b[r];
+        for (int k = r + 1; k < 3; ++k) sum -= A[r][k] * x[k];
+        x[r] = sum / A[r][r];
+    }
+    return std::isfinite(x[0]) && std::isfinite(x[1]) && std::isfinite(x[2]);
+}
+}
+
+AMREX_GPU_HOST_DEVICE
+inline bool ps_pressure_project_cell(V6& U, const PsPhaseAPI& eos,
+                                     const PsPressureRelaxParams& p,
+                                     int* out_reason = nullptr)
+{
+    if (out_reason) *out_reason = PSR_OK;
+    if (!eos.valid()) { if (out_reason) *out_reason = PSR_BAD_INPUT; return false; }
+
+    // ---- entry: the walk's own gates, in the walk's own order ----------
+    double alpha1 = U[0];
+    if (!std::isfinite(alpha1)) { if (out_reason) *out_reason = PSR_BAD_INPUT; return false; }
+    alpha1 = std::max(p.alpha_min, std::min(1.0 - p.alpha_min, alpha1));
+    const double spt = eos.dials.single_phase_threshold;
+    if (alpha1 < spt || alpha1 > 1.0 - spt) return true;   // single-phase skip, U unchanged
+    const double m1 = U[1], m2 = U[2];
+    if (m1 <= 0.0 || m2 <= 0.0) { if (out_reason) *out_reason = PSR_BAD_INPUT; return false; }
+    const double rho_mix = m1 + m2;
+    double a_bar_lo = p.alpha_min, a_bar_hi = 1.0 - p.alpha_min;
+    if (eos.has_rho_dom()) {
+        a_bar_lo = std::max(a_bar_lo, m1 / eos.rho_dom_hi);
+        a_bar_hi = std::min(a_bar_hi, m1 / eos.rho_dom_lo);
+        a_bar_lo = std::max(a_bar_lo, 1.0 - m2 / eos.rho_dom_lo);
+        a_bar_hi = std::min(a_bar_hi, 1.0 - m2 / eos.rho_dom_hi);
+        if (!(a_bar_lo < a_bar_hi) || alpha1 < a_bar_lo || alpha1 > a_bar_hi) {
+            if (out_reason) *out_reason = PSR_BAD_INPUT;
+            return false;
+        }
+    }
+    const double u  = U[3] / rho_mix;
+    const double ke = 0.5 * u * u;
+    const double e1 = U[4] / m1 - ke, e2 = U[5] / m2 - ke;
+    const double rho_1 = m1 / alpha1, rho_2 = m2 / (1.0 - alpha1);
+
+    //  Entry states by the inverse query, as the walk's first iterate.
+    PsPhase q1, q2;
+    q1.alpha = alpha1; q2.alpha = 1.0 - alpha1;
+    eos.state_from_rho_e_phase(1, rho_1, e1, q1);
+    eos.state_from_rho_e_phase(2, rho_2, e2, q2);
+    if (!q1.valid || !q2.valid) {
+        PS_COUNT(if (!q1.valid) ++ps_pr_stats().eos_fail_liq; if (!q2.valid) ++ps_pr_stats().eos_fail_vap;);
+        if (out_reason) *out_reason = PSR_BAD_EOS; return false;
+    }
+    if (!std::isfinite(q1.P) || !std::isfinite(q2.P)) { if (out_reason) *out_reason = PSR_BAD_EOS; return false; }
+    if (p.sat_barrier) {   // PSAMR.ps_rho_sat_barrier, the walk's entry gate
+        double rhoL_sat1 = 0.0, rhoV_unused = 0.0, rhoL_unused = 0.0, rhoV_sat2 = 0.0;
+        co2_sat_state(q1.T, rhoL_sat1, rhoV_unused);
+        co2_sat_state(q2.T, rhoL_unused, rhoV_sat2);
+        const bool liquid_bad = (rho_1 < p.sat_margin * rhoL_sat1) || (rho_1 > rhoL_sat1 / p.sat_margin);
+        const bool vapor_bad  = (rho_2 < p.sat_margin * rhoV_sat2) || (rho_2 > rhoV_sat2 / p.sat_margin);
+        if (liquid_bad || vapor_bad) { if (out_reason) *out_reason = PSR_BAD_INPUT; return false; }
+    }
+    {
+        const double P_max = std::max(std::abs(q1.P), std::abs(q2.P));
+        if (P_max < 1.0) { if (out_reason) *out_reason = PSR_BAD_EOS; return false; }
+        if (std::abs(q1.P - q2.P) < p.tol_P_rel * P_max) {
+            //  Already on the constraint: the walk's return, bit for bit.
+            U[0] = alpha1;
+            U[4] = m1 * (e1 + 0.5 * u * u);
+            U[5] = m2 * (e2 + 0.5 * u * u);
+            PS_COUNT(++ps_pressure_relax_count());
+            return true;
+        }
+    }
+
+    // ---- the base: forward states at the entry temperatures ------------
+    PsPhase b1, b2;
+    eos.state_from_rho_T_phase(1, rho_1, q1.T, b1);
+    eos.state_from_rho_T_phase(2, rho_2, q2.T, b2);
+    if (!b1.valid || !b2.valid) { if (out_reason) *out_reason = PSR_BAD_EOS; return false; }
+    const double U1b = m1 * e1, U2b = m2 * e2;       // phase internal energies per volume, exact
+    const double P_s = std::max(std::max(std::abs(b1.P), std::abs(b2.P)), 1.0);
+    const double E_s = std::abs(U1b) + std::abs(U2b) + 1.0;
+    const double P_Ib = 0.5 * (b1.P + b2.P);          // the model's (floored) pressures
+    //  The stop test asks each phase's energy equation to its own thermal
+    //  energy m_k c_v,k T_k, so the tolerance bounds each phase's specific
+    //  energy however small its mass; the line search keeps the cell scale.
+    const double sc1 = E_s / (m1 * b1.cv * q1.T), sc2 = E_s / (m2 * b2.cv * q2.T);
+    const double tol = std::min(p.tol_P_rel, 1.0e-8);
+    const double T_lo = double(EOS::fwd_T_min()), T_hi = double(EOS::fwd_T_max());
+
+    struct Trial { PsPhase p1, p2; };
+    auto residual = [&](const double z[3], double F[3], Trial& t) -> bool {
+        const double a = z[0];
+        if (!(a > 0.0) || !(a < 1.0)) return false;
+        eos.state_from_rho_T_phase(1, m1 / a, z[1], t.p1);
+        eos.state_from_rho_T_phase(2, m2 / (1.0 - a), z[2], t.p2);
+        if (!t.p1.valid || !t.p2.valid) return false;
+        const double W = 0.5 * (P_Ib + 0.5 * (t.p1.P + t.p2.P)) * (a - alpha1);
+        F[0] = (t.p1.P_nf - t.p2.P_nf) / P_s;                 // (1): the pressures before the floor
+        F[1] = (m1 * t.p1.e - (U1b - W)) / E_s;
+        F[2] = (m2 * t.p2.e - (U2b + W)) / E_s;
+        return std::isfinite(F[0]) && std::isfinite(F[1]) && std::isfinite(F[2]);
+    };
+    auto jacobian = [&](const double z[3], const Trial& t, double J[3][3]) {
+        const double a = z[0], a2 = 1.0 - a;
+        const double r1_a = -m1 / (a * a), r2_a = m2 / (a2 * a2);
+        const double P1_a = t.p1.dPdrho * r1_a, P2_a = t.p2.dPdrho * r2_a;
+        const double e1_a = t.p1.dedrho * r1_a, e2_a = t.p2.dedrho * r2_a;
+        const double P_mid = 0.5 * (P_Ib + 0.5 * (t.p1.P + t.p2.P)), da = a - alpha1;
+        //  (2): a phase on the floor has a constant P in W.
+        const double w1 = (t.p1.P_nf < t.p1.P) ? 0.0 : 1.0, w2 = (t.p2.P_nf < t.p2.P) ? 0.0 : 1.0;
+        const double W_a  = P_mid + 0.25 * (w1 * P1_a + w2 * P2_a) * da;
+        const double W_T1 = 0.25 * w1 * t.p1.dPdT * da, W_T2 = 0.25 * w2 * t.p2.dPdT * da;
+        J[0][0] = (P1_a - P2_a) / P_s;       J[0][1] = t.p1.dPdT / P_s;                 J[0][2] = -t.p2.dPdT / P_s;
+        J[1][0] = (m1 * e1_a + W_a) / E_s;   J[1][1] = (m1 * t.p1.cv + W_T1) / E_s;     J[1][2] = W_T2 / E_s;
+        J[2][0] = (m2 * e2_a - W_a) / E_s;   J[2][1] = -W_T1 / E_s;                     J[2][2] = (m2 * t.p2.cv - W_T2) / E_s;
+    };
+    auto clamp = [&](double z[3]) {
+        if (z[0] < a_bar_lo) z[0] = a_bar_lo; if (z[0] > a_bar_hi) z[0] = a_bar_hi;
+        if (z[1] < T_lo) z[1] = T_lo; if (z[1] > T_hi) z[1] = T_hi;
+        if (z[2] < T_lo) z[2] = T_lo; if (z[2] > T_hi) z[2] = T_hi;
+    };
+    auto merit = [](const double F[3]) { return std::max(std::abs(F[0]), std::max(std::abs(F[1]), std::abs(F[2]))); };
+    auto stopn = [&](const double F[3]) { return std::max(std::abs(F[0]), std::max(std::abs(F[1]) * sc1, std::abs(F[2]) * sc2)); };
+
+    double z[3] = {alpha1, q1.T, q2.T}, F[3] = {0.0, 0.0, 0.0};
+    Trial t;
+    clamp(z);
+    if (!residual(z, F, t)) { if (out_reason) *out_reason = PSR_BAD_EOS; return false; }
+    double Nc = merit(F);
+    bool use_fd = false, conv = false;
+    for (int iter = 0; iter < p.max_iter; ++iter) {
+        if (stopn(F) < tol) { conv = true; break; }
+        PS_COUNT(++ps_mt_stats().pr_iters);
+        double J[3][3], rhs[3], dz[3];
+        bool jac_ok = true;
+        if (!use_fd) {
+            jacobian(z, t, J);
+        } else {
+            const double hh[3] = {1.0e-6 * std::min(z[0], 1.0 - z[0]), 1.0e-6 * z[1], 1.0e-6 * z[2]};
+            for (int j = 0; j < 3 && jac_ok; ++j) {
+                double zp[3] = {z[0], z[1], z[2]}, Fp[3] = {0.0, 0.0, 0.0}; Trial tp;
+                zp[j] += hh[j];
+                if (!residual(zp, Fp, tp)) {
+                    zp[j] = z[j] - hh[j];
+                    if (!residual(zp, Fp, tp)) { jac_ok = false; break; }
+                    for (int i = 0; i < 3; ++i) J[i][j] = (F[i] - Fp[i]) / hh[j];
+                } else {
+                    for (int i = 0; i < 3; ++i) J[i][j] = (Fp[i] - F[i]) / hh[j];
+                }
+            }
+        }
+        if (!jac_ok) { if (out_reason) *out_reason = PSR_SLOPE; return false; }
+        for (int i = 0; i < 3; ++i) rhs[i] = -F[i];
+        if (!ps_pp_detail::solve3(J, rhs, dz)) { if (out_reason) *out_reason = PSR_SLOPE; return false; }
+        //  Step caps: step_cap_frac of the alpha margin, 30 % of each T.
+        double lam = 1.0;
+        {
+            const double capa = p.step_cap_frac * std::min(z[0], 1.0 - z[0]);
+            if (std::abs(dz[0]) > capa) lam = std::min(lam, capa / std::abs(dz[0]));
+            if (std::abs(dz[1]) > 0.3 * z[1]) lam = std::min(lam, 0.3 * z[1] / std::abs(dz[1]));
+            if (std::abs(dz[2]) > 0.3 * z[2]) lam = std::min(lam, 0.3 * z[2] / std::abs(dz[2]));
+        }
+        double zn[3], Fn[3] = {0.0, 0.0, 0.0}; Trial tn;
+        for (int i = 0; i < 3; ++i) zn[i] = z[i] + lam * dz[i];
+        if (zn[0] < a_bar_lo) { PS_COUNT(++ps_pr_stats().barrier_lo); }
+        if (zn[0] > a_bar_hi) { PS_COUNT(++ps_pr_stats().barrier_hi); }
+        clamp(zn);
+        int h = 0;
+        for (;;) {   // line search on the residual norm
+            if (residual(zn, Fn, tn) && merit(Fn) < Nc) break;
+            if (h++ >= 10) break;
+            for (int i = 0; i < 3; ++i) zn[i] = 0.5 * (zn[i] + z[i]);
+        }
+        if (h > 10) {
+            if (!use_fd) { use_fd = true; continue; }   // retry this iterate with the FD Jacobian
+            break;
+        }
+        for (int i = 0; i < 3; ++i) { z[i] = zn[i]; F[i] = Fn[i]; }
+        t = tn; Nc = merit(F);
+    }
+    const double N_end = stopn(F);
+    //  A solve that ends above the tolerance is kept only under the
+    //  caller's stall bound (PSAMR.ps_rk_project_stall), as the walk's.
+    if (!conv && !(N_end < tol) && !(p.stall_accept > 0.0 && N_end < p.stall_accept)) {
+        if (out_reason) *out_reason = PSR_MAXITER;
+        return false;
+    }
+    //  Admissibility of the end state, as X3F asks it of its projected base.
+    if (!(t.p1.c > 0.0) || !(t.p2.c > 0.0) || !(z[0] * t.p1.P + (1.0 - z[0]) * t.p2.P > 0.0)) {
+        if (out_reason) *out_reason = PSR_BAD_EOS;
+        return false;
+    }
+    const double E_tot = U[4] + U[5];
+    U[0] = z[0];
+    U[4] = m1 * (t.p1.e + ke);
+    U[5] = E_tot - U[4];                     // exact mixture energy
+    PS_COUNT(++ps_pressure_relax_count());
+    return true;
+}
+
 AMREX_GPU_HOST_DEVICE
 inline bool ps_pressure_relax_cell(V6& U, const PsPhaseAPI& eos,
                                     const PsPressureRelaxParams& p =
                                         PsPressureRelaxParams{},
                                     int* out_reason = nullptr)
 {
+    //  PSAMR.ps_pr_closure: 1 = the stage projection, 2 = every caller,
+    //  answered by the pressure projection above.
+    if (eos.dials.pr_closure >= 2 || (eos.dials.pr_closure == 1 && p.stage_proj))
+        return ps_pressure_project_cell(U, eos, p, out_reason);
     if (out_reason) *out_reason = PSR_OK;
     if (!eos.valid()) { if (out_reason) *out_reason = PSR_BAD_INPUT; return false; }
 

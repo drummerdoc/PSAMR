@@ -392,7 +392,13 @@ inline State state_from_T_v(const PRFluid& f, amrex::Real T, amrex::Real v_m,
                             amrex::Real* dPdv_T_out = nullptr,
                             amrex::Real* dPdT_v_out = nullptr,
                             amrex::Real* P_raw_out  = nullptr,
-                            int*         extended_out = nullptr)   // 1 = past the branch edge
+                            int*         extended_out = nullptr,   // 1 = past the branch edge
+                            //  The pressure after the spinodal extension and BEFORE the
+                            //  positive floor below: what the pressure projection
+                            //  (hem::ps_pressure_project_cell) balances, so that a liquid
+                            //  in tension is seen at its own pressure.  Equal to State::P
+                            //  wherever the floor is inert.
+                            amrex::Real* P_nofloor_out = nullptr)
 {
     if (extended_out) *extended_out = 0;
     amrex::Real a, dadT, d2adT2, b;
@@ -495,6 +501,7 @@ inline State state_from_T_v(const PRFluid& f, amrex::Real T, amrex::Real v_m,
     // weights it negligibly) and is inert on every state with P above
     // 0.01 bar.  Counted; bit 2 of ps_strict_eos traps it.
     constexpr amrex::Real P_pos_floor = amrex::Real(1.0e3);   // 0.01 bar
+    if (P_nofloor_out) *P_nofloor_out = P;
     if (!(P > P_pos_floor)) {
         P = P_pos_floor;
         if (probe) { PS_CENSUS(n_P_floor_probe); } else { PS_CENSUS(n_P_floor); }
