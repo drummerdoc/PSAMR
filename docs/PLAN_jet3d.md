@@ -888,3 +888,66 @@ GPU implications: none (an off-line replay; no solver change).
   The default of `ps_pr_closure` is Marc's.
 
 GPU implications: the dial travels in `eos.dials` and runs on the device; R5prc and O4prc are that test. The one 3-D CUDA compile of `PSAMR_advance.cpp` took about an hour in ptxas, at 28 GB of memory, likely because the new kernel is inlined into every caller of `ps_pressure_relax_cell`.
+
+#### The checks before the default (18 December; Mac and peart)
+
+Marc's word on 17 December: "Checks first, then 1".
+
+- **Dial 0 on the full regression cycle (Mac, llvm, tip `1a17ae08`, tag `prc0`): pass.** All 22 runs are byte-identical to the 30 November references, the battery fingerprint reads 21 identical, 0 changed, 0 missing, and the IMEX differences are zero. The 30 November references are therefore still current for this tip at dial 0.
+- **Dial 1 on the reference set (tag `prc1`, `EXTRA="PSAMR.ps_pr_closure=1"`, same binary; the battery is not reached by `EXTRA`).** Largest difference against the references, as a fraction of each field's range:
+
+  | Runs | Difference |
+  |---|---|
+  | `b5_heun`, `b5_o4lie`, `b5_imex`, `tb_bare`, `tb_imex`, `xc_bare` | none (byte-identical; no stage projection) |
+  | `b5_o2`, `o2ctl`, `rk4`, `x3fo1` | $1$ to $4\times10^{-8}$ |
+  | `b5_m2` | $3.5\times10^{-5}$ |
+  | ADV2D (`fb_*`) | about $7\times10^{-14}$ |
+  | `xc_o4`, `xc_rk4`, `xc_imex` | $3\times10^{-6}$ to $1.7\times10^{-5}$ |
+  | `tb_rk4` | $1.7\times10^{-3}$ |
+  | `tb_o4` | $7.0\times10^{-2}$ in $\alpha_2\rho_2$; 1.1 to $2.5\times10^{-2}$ in density, pressure, velocity and the energies |
+
+  The `tb_o4` change sits only in columns 199 to 255 (the vent). There, against order 2 (`tb_bare`, columns 190 and up, L2 over range), the walk and the fix are equally far away: vapour mass $4.71\times10^{-2}$ (walk) and $4.84\times10^{-2}$ (fix), with $2.68\times10^{-2}$ between them. Mean vapour mass over columns 220 to 240: walk 5.8435, fix 5.9913, order 2 5.8420.
+- **The failure counters (prediction 5).** On peart, host build, R5 to 2 ms at 56 ranks with `ps_diag_mass=1` (`demo3_3d_L4_m6_e0b/cnt_d1` and `cnt_d0`), `proj_fail` (input, eos, slope, iter) reads 0, 0, 0, 0 at both dials over 234 steps. The tube on the Mac reads the same at both dials. **Prediction 5 holds.**
+  - The other counters (`barrier`, `eos_fail`, `entry_subtrip`) are incremented only inside the walk, so their zeros at dial 1 say nothing. At dial 0, `entry_subtrip` reads 0 liquid and 299 756 vapour.
+  - The number of projected cells is not printed, so the planned 1-in-$10^4$ fraction cannot be formed; the refusal count is zero anyway.
+  - On the host the fix saves only 8 % (2427 s against 2630 s), against 47 % on the GPU.
+
+#### The tube convergence ladder (18 December; peart, 20 MPI ranks per run, gnu, code `80246a42`)
+
+Marc asked for a converged tube result to judge the order-2 and order-4 solutions.
+
+- **Set-up.** The `CO2_TBlowdown` tube (`inputs-x`: 1 m of supercritical CO2 at 100 bar and 320 K, vented at $x=1$), 16 cells across, $N$ = 256, 512, 1024, 2048, 4096 and 8192 along the pipe, to $t = 8.5838\times10^{-4}$ s, `ps_validate=1`. Three schemes at each $N$:
+  - order 2 (the deck as it is);
+  - order 4 with the walk (`do_mol=1 rk_order=3 ps_wp_order=4 ps_pr_closure=0`);
+  - order 4 with the fix (the same with `ps_pr_closure=1`).
+
+  The flow is one-dimensional, so each profile is the mean across the pipe; finer profiles are averaged down to compare. Differences are L1 over the order-4-fix 8192 range, for the whole tube and for the vent region $x > 0.78$. Scripts `tb_ladder.sh` and `tb_conv.py`; output in `/media/datastore/marcusd/CO2_TBlowdown_ladder` (`profiles.npz`, `~/tmp/tb_conv_8192.txt`). All 18 runs ended at the stop time with exit 0. The 8192 rung took 4.4 hours.
+- **Predictions** (stated before the runs):
+  1. The tube converges: the differences between successive grids shrink, at a rate near 1 in L1. Falsifier: they stop shrinking at the finest grids.
+  2. The finest order-2 and order-4 runs agree within their own finest-step differences.
+  3. Order 4 has a smaller L1 error than order 2 at 256, at either dial.
+  4. The difference between the walk and the fix shrinks with refinement. No prediction of which is closer.
+- **Successive differences in the vent region** ($N$ against $2N$, same scheme):
+
+  | | 256 | 512 | 1024 | 2048 | 4096 |
+  |---|---|---|---|---|---|
+  | Order 2, vapour mass | 1.61e-2 | 1.63e-2 | 1.24e-2 | 9.7e-3 | 2.31e-2 |
+  | Order 4 walk, vapour mass | 2.93e-2 | 2.57e-2 | 1.99e-2 | 1.75e-2 | 1.65e-2 |
+  | Order 4 fix, vapour mass | 3.08e-2 | 3.10e-2 | 1.95e-2 | 1.69e-2 | 1.82e-2 |
+  | Order 2, pressure | 7.6e-3 | 6.8e-3 | 5.3e-3 | 3.6e-3 | 5.5e-3 |
+  | Order 4 walk, pressure | 5.9e-3 | 5.4e-3 | 4.0e-3 | 2.6e-3 | 2.8e-3 |
+  | Order 4 fix, pressure | 6.2e-3 | 5.4e-3 | 3.6e-3 | 2.9e-3 | 3.0e-3 |
+  | Order 2, velocity | 6.8e-3 | 5.4e-3 | 4.8e-3 | 3.0e-3 | 2.8e-3 |
+  | Order 4 fix, velocity | 6.1e-3 | 3.5e-3 | 2.6e-3 | 1.7e-3 | 1.5e-3 |
+
+  Over the whole tube the pattern is the same, about four times smaller.
+- **The vapour mass near the vent keeps growing with refinement.** Mean $\alpha_2\rho_2$ over $x$ = 0.90 to 0.98: order 2 reads 8.08, 8.15 and 8.44 at 2048, 4096 and 8192; order 4 with the fix 8.21, 8.36 and 8.50. The largest order-2 changes from 4096 to 8192 sit at $x \approx 0.79$, where the pressure differences also peak.
+- **Error against the finest runs, vent region.** Pressure against order 2 at 8192: order 2 at 4096 is $5.5\times10^{-3}$; order 4 with the fix at 1024 is $6.0\times10^{-3}$. Against order 4 at 8192, order 4 beats order 2 at every $N$ in density, pressure and velocity, by about 30 % at 256 and a factor of 3 in pressure at 4096. In vapour mass the gain is 10 to 20 %. At 4096 an order-4 run took 1.4 times an order-2 run's time (95 against 68 minutes).
+- **The finest runs against each other** (8192, vent region): order 2 against order 4 differ by $4.0\times10^{-3}$ in pressure and $1.35\times10^{-2}$ in vapour mass. The walk against the fix differs by $2.7\times10^{-4}$ in pressure and velocity, $2.7\times10^{-3}$ in density and $1.34\times10^{-2}$ in vapour mass.
+- **Verdict on the predictions:**
+  1. **Refuted for vapour mass, held for the rest.** Density, pressure and velocity converge slowly (0.6 to 0.8 per doubling), well short of rate 1. Vapour mass does not converge: order 2's last step grows from $9.7\times10^{-3}$ to $2.3\times10^{-2}$, and order 4's stays at about $1.7\times10^{-2}$. Order 2's pressure step grows too.
+  2. **Held, narrowly.** The gap between orders is inside order 2's last step ($5.5\times10^{-3}$ pressure, $2.3\times10^{-2}$ vapour) but above order 4's in pressure ($4.0$ against $2.9\times10^{-3}$).
+  3. **Held, and at every $N$.** For the mechanical fields, order 4 at 1024 is about as accurate as order 2 at 4096.
+  4. **Refuted.** The walk and the fix agree in the mechanical fields to $3\times10^{-4}$ and differ only in how the mass is split between the phases. That split does not shrink with refinement and is the size of each scheme's own unsettled vapour mass, so the tube cannot say which of the two is closer to the answer.
+- **New open item.** The amount of vapour formed near the vent depends on the grid down to 8192 cells along the pipe, in every scheme. Why has not been looked into.
+- **For the default:** the tube is neutral between the walk and the fix. The jet is not: the fix removes the walk's drain of the trace liquid's energy at the projection-off run's cost. The checks hold. Marc's word on 18 December: record, then set the default to 1.
