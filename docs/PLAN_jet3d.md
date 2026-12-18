@@ -854,4 +854,37 @@ GPU implications: none (an off-line replay; no solver change).
 
   The default of `ps_pr_closure` is Marc's. If it becomes 1, the order-4 references change and must be re-recorded.
 
-GPU implications: the dial travels in `eos.dials` and runs on the device; R5prc is that test. The one 3-D CUDA compile of `PSAMR_advance.cpp` took about an hour in ptxas, at 28 GB of memory, likely because the new kernel is inlined into every caller of `ps_pressure_relax_cell`.
+#### The fix on the order-4 jet to 10.5 ms (17-18 December; peart GPU, `demo3_3d_L4_m6_j5iso/O4prc`)
+
+- **Set-up.** O4np exactly (full order 4, `ps_wp_mass_pos=1`, 10.5 ms, a plotfile every 20 steps), with the stage projection on (`ps_rk_project=1`) and fixed (`ps_pr_closure=1`). The binary is `prc.ex` (80246a42). Post-processing is O4np's scripts (`bad_trace.py`, `phase_energy.py` with `pr_eval`, `j5_compare.py`).
+- **Predictions** (stated before the run):
+  1. Under 1 % of the liquid rootless, none below the triple point, mean $e_1$ within 5 kJ/kg of order 2's $-133$. Falsifier: more than 1 % rootless.
+  2. Liquid below $-160$ kJ/kg about O4np's share (1.65 % at 10.5 ms; R5 82 %). Falsifier: 5 % or more.
+  3. The head lags order 2 by about 6 base cells, as O4np. Falsifier: under 3 or over 9.
+  4. Step time within 10 % of O4np's 14.6 s.
+- **Result at 10.5 ms:**
+
+  | | Base (order 2) | O4np (projection off) | O4prc (projection fixed) | R5 |
+  |---|---|---|---|---|
+  | Rootless liquid | 0 % | 0 % | 0 % | 13.3 % |
+  | Below the triple point | 0 % | 0 % | 0 % | 66 % |
+  | Liquid, mean $e_1$ | 0.898 kg, $-133$ kJ/kg | 0.8949 kg, $-135.33$ | 0.8948 kg, $-135.36$ | $-281$ |
+  | Vapour $e_2$ | 113.3 kJ/kg | 113.255 | 113.252 | 113.8 |
+  | Below $-160$ kJ/kg | 1.24 % | 0.0148 kg, 1.65 % | 0.0165 kg, 1.84 % | 82 % |
+  | Below $-225$ kJ/kg | | 48 cells, $7.1\times10^{-8}$ kg | 39 cells, $2.2\times10^{-8}$ kg | |
+  | Head lag behind order 2 | | 6 base cells | 6 base cells | 9 |
+  | Axis gradient, order 4 / order 2 | | 3.0 | 2.0 | |
+  | Steps, s per level-0 step | | 1346, 14.61 | 1345, 14.50 | 1507, 20.51 |
+
+  The liquid's bands by $\alpha_1$ agree with O4np's to the printed digit (trace liquid 0.662 kg at $-141.7$ kJ/kg in both, bulk 0.230 kg at $-117.3$). The $x$ bins of `phase_energy.py` agree to 0.3 kJ/kg.
+- **All four predictions hold.** With the fix, the projection stays on and the order-4 jet's liquid is order 2's, at the cost of the projection-off run.
+- The axis gradient (ratio 2.0 against O4np's 3.0, and 2.1 against 3.1 at the previous pair) was not predicted. It is one quantity at two snapshots and has not been looked into.
+- **What is left between order 4 and order 2** is the 6-cell head lag and the steeper gradient near the nozzle, which section 12 puts in the reconstruction.
+- **Not shown:**
+  - the failure counters (`ps_diag_mass=1`, host build);
+  - dial 0 bitwise on the full regression cycle;
+  - which order is right about the head (no convergence study).
+
+  The default of `ps_pr_closure` is Marc's.
+
+GPU implications: the dial travels in `eos.dials` and runs on the device; R5prc and O4prc are that test. The one 3-D CUDA compile of `PSAMR_advance.cpp` took about an hour in ptxas, at 28 GB of memory, likely because the new kernel is inlined into every caller of `ps_pressure_relax_cell`.
