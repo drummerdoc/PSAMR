@@ -951,3 +951,9 @@ Marc asked for a converged tube result to judge the order-2 and order-4 solution
   4. **Refuted.** The walk and the fix agree in the mechanical fields to $3\times10^{-4}$ and differ only in how the mass is split between the phases. That split does not shrink with refinement and is the size of each scheme's own unsettled vapour mass, so the tube cannot say which of the two is closer to the answer.
 - **New open item.** The amount of vapour formed near the vent depends on the grid down to 8192 cells along the pipe, in every scheme. Why has not been looked into.
 - **For the default:** the tube is neutral between the walk and the fix. The jet is not: the fix removes the walk's drain of the trace liquid's energy at the projection-off run's cost. The checks hold. Marc's word on 18 December: record, then set the default to 1.
+
+#### The default set to 1 (18 December)
+
+`PSAMR.ps_pr_closure` defaults to 1 (`hem_eos_api.H`; dial table in `docs/RUNNING.md`). Predictions before the cycle: the 22 runs byte-identical to the dial-1 runs `prc1`, and the battery changed only in rows that run order 4 with the stage projection. **Both hold:** every plotfile is identical to `prc1`, and the battery reads 21 identical, 0 changed (no battery row reaches the stage projection). The references are re-recorded from this cycle; the 30 November set is kept as `ref_pre_prc` (scratchpad and `~/src/PSAMR-trial/imex_scratch_backup/refs_data`). The battery fingerprint `aud_ref` is unchanged.
+
+GPU implications: none new. The kernel is the one R5prc and O4prc ran on the device; only the default value of a host-read dial changes. Any CUDA build of `PSAMR_advance.cpp` keeps its hour in ptxas.

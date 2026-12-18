@@ -458,7 +458,7 @@ inline double ps_single_phase_threshold_default() {
     return t;
 }
 inline int    ps_dial_pr_fd1()          { static const int    v = ps_dial_int ("ps_pr_fd1",          0);    return v; }
-//  PSAMR.ps_pr_closure (0): which kernel answers hem::ps_pressure_relax_cell.
+//  PSAMR.ps_pr_closure (1): which kernel answers hem::ps_pressure_relax_cell.
 //    0 = the alpha walk (Newton on alpha_1, the interfacial work booked
 //        step by step along the walk), as before, every caller.
 //    1 = the stage projection (PSAMR.ps_rk_project) alone uses the
@@ -467,7 +467,8 @@ inline int    ps_dial_pr_fd1()          { static const int    v = ps_dial_int ("
 //        the reaction step's own closure (hem_relax_x3f.H), solved on the
 //        forward EOS, independent of the route the solve takes.
 //    2 = every caller of hem::ps_pressure_relax_cell uses it.
-inline int    ps_dial_pr_closure()      { static const int    v = ps_dial_int ("ps_pr_closure",      0);    return v; }
+//    Default 1 (Marc, 18 Dec 2026, on docs/PLAN_jet3d.md section 12).
+inline int    ps_dial_pr_closure()      { static const int    v = ps_dial_int ("ps_pr_closure",      1);    return v; }
 inline int    ps_dial_mt_bootstrap()    { static const int    v = ps_dial_int ("ps_mt_bootstrap",    1);    return v; }
 inline double ps_dial_mt_step_frac()    { static const double v = ps_dial_real("ps_mt_step_frac",   -1.0);  return v; }
 inline double ps_dial_mt_alpha_thr()    { static const double v = ps_dial_real("ps_mt_alpha_thr",   5.0e-3); return v; }
