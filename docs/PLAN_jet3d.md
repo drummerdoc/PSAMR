@@ -998,3 +998,13 @@ GPU implications: no code change; the device runs an existing binary.
 - **What this does not show:** whether order 4's head moves when refined. The resolution near the orifice was not changed, so a shared error there is not excluded. The next test would be order 4 with the same tag.
 
 GPU implications: none; existing binary.
+
+### 13.3 Order 4 with its head refined (planned 19 December, Marc's word)
+
+- **Sizing.** O4prc's checkpoint at step 1250 (9.8 ms) restarted with O4prc's settings plus `vtag` (section 13.1), 10 steps on the free GPU: level 1 1.93 M cells, level 2 6.95 M (10.4 % of the domain), 41.5 s per step including one regrid, 30.3 GB. The full run to 10.5 ms is estimated at 10 to 15 hours. It does not fit beside an ERF job of 73.5 GB.
+- **The run.** O4prc exactly plus `vtag`, from step 0 to 10.5 ms, plotfiles every 20 steps (O4prc's cadence, so the pairs are matched in time), checkpoints every 250, binary `prc.ex`.
+- **Prediction.** If order 4's head error is made on the base grid, the refined order-4 head moves forward toward order 2's by at least 3 of the 6 base cells at 10.5 ms. Falsifier: it moves less than 1 base cell; then both heads hold under refinement and the lag comes from elsewhere, most likely the orifice region, which neither run refines further.
+- **The test counts** only if the run's head reads from level 2.
+- **Measures:** `j5_compare.py` against O4prc (the same scheme, head unrefined) and against the head-refined order 2 (`VT`).
+
+GPU implications: none; existing binary.
