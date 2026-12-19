@@ -975,3 +975,15 @@ After the fix the order-4 jet's liquid is order 2's, but its head still lags ord
 - **What it cannot show:** one finer level gives a direction, not convergence. Order 4 on four levels (about 3.3 times the cost, 30 hours or more) is left for later.
 
 GPU implications: no code change; the device runs an existing binary.
+
+### 13.1 Amendment: the head is on the base grid; refine it instead (19 December, Marc's word)
+
+- **Code control: passed.** `prc.ex` at order 2 on three levels to step 200 is byte-identical to `o2_same`'s step 200 on every level, and `j5_compare.py` reads every measure equal at steps 100 and 200.
+- **Sizing.** The first attempt asked for a 40 GB arena beside Marc's ERF jobs (73.5 GB held) and stopped at start; the queue script waited for one ERF process, not for free memory. Rerun in 18 GB: at 11.9 ms level 3 holds 2.8 to 3.05 M cells (0.53 % of the domain, a sixth of level 2's region), 17.7 s per step, 13.9 GB used. Prediction (a): **refuted on the cell count** (below the 5 to 20 M range), held on time and memory.
+- **The finding that changes the plan.** At every pair from 6.4 to 10.5 ms, in both orders, `j5_compare.py` takes the head from level 0, the 1.56 cm base cells: the finer levels are made only around the orifice, and the head is never refined. The 6-cell lag forms on the base grid, and a fourth level near the orifice cannot move it for want of resolution. The four-level run would test (c) only.
+- **The amended run.** Order 2, three levels as before, plus a fourth refinement indicator `vtag`: `x_velocity` above 17.5 m/s (5 % of the peak, the head measure's own threshold) up to level 2. The head goes to 3.9 mm cells, refined 4 times; the orifice keeps its resolution. A sizing with the tag on four levels (11.3 M cells) ran out of memory beside ERF; on three levels it is about 8.6 M cells.
+- **Predictions.**
+  - (a') The run fits beside ERF: at most 20 GB, 7 to 14 s per step at 10.5 ms. Falsifier: out of memory, or over 14 s.
+  - (b) As written: the head moves back toward order 4's by 1.5 to 3 base cells at 10.5 ms. Falsifiers: under 1 base cell, or forward. With the head itself refined, a move under 1 cell now reads as order 2's head settled, and the lag as order 4's own error.
+  - (c) Dropped: the orifice is not refined.
+  - j5_compare's head is taken from the finest level covering the axis there; the run's head should read from level 2. Falsifier of the test itself: the head still reads from level 0 or 1 (the tag did not reach it).
