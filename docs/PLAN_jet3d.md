@@ -987,3 +987,14 @@ GPU implications: no code change; the device runs an existing binary.
   - (b) As written: the head moves back toward order 4's by 1.5 to 3 base cells at 10.5 ms. Falsifiers: under 1 base cell, or forward. With the head itself refined, a move under 1 cell now reads as order 2's head settled, and the lag as order 4's own error.
   - (c) Dropped: the orifice is not refined.
   - j5_compare's head is taken from the finest level covering the axis there; the run's head should read from level 2. Falsifier of the test itself: the head still reads from level 0 or 1 (the tag did not reach it).
+
+### 13.2 Result: order 2's head does not move when refined 4 times (19 December; peart GPU, `demo3_3d_L5_o2/VT`)
+
+- **The run.** Order 2, three levels plus `vtag` (section 13.1), from step 0 to 10.5 ms beside Marc's ERF: 1321 steps, exit 0, 8853 s (6.7 s per level-0 step on average), arena 17.4 GB used. At 10.5 ms level 1 holds 1.79 M cells (21 % of the domain) and level 2 5.78 M (8.6 %). Prediction (a'): **held** on memory (under 20 GB) and on the average time (within 7 to 14 s at the end is not separately read).
+- **The test counts.** `j5_compare.py` takes the head from level 2 (3.9 mm cells) at every plotfile from 0.9 to 10.5 ms; the three-level run's head reads from level 0 (1.56 cm) from 1.7 ms on.
+- **Head, refined against unrefined** (`cmp_VT_vs_o2.txt`, 14 pairs, gaps under 14 µs): the difference stays between $-0.62$ and $+1.38$ base cells at every time, and is $+0.38$ base cells (6 mm) at 10.5 ms. The axis gradient's place is unchanged ($x = 0.148$ to $0.152$ m), its size within 4 %; the liquid mass within $7\times10^{-4}$.
+- **Order 4 against the refined order 2 at 10.5 ms** (gap 0): head 1.6016 m against 1.7012 m, a lag of 6.4 base cells, as against the unrefined order 2 (6.0). The other pairs of `cmp_O4prc_vs_VT.txt` have gaps of 0.17 to 0.32 ms (order 2's plotfiles every 100 steps), worth 2 to 4 cells of head travel, and are not read.
+- **Prediction (b): refuted.** Order 2's head moves less than one base cell under a 4-fold refinement of the head region, so at this resolution it is settled. The 6-cell lag is order 4's own, made on the base grid where its head sits (O4prc reads its head from level 0 at every pair from 1.6 ms on).
+- **What this does not show:** whether order 4's head moves when refined. The resolution near the orifice was not changed, so a shared error there is not excluded. The next test would be order 4 with the same tag.
+
+GPU implications: none; existing binary.
