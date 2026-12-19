@@ -957,3 +957,21 @@ Marc asked for a converged tube result to judge the order-2 and order-4 solution
 `PSAMR.ps_pr_closure` defaults to 1 (`hem_eos_api.H`; dial table in `docs/RUNNING.md`). Predictions before the cycle: the 22 runs byte-identical to the dial-1 runs `prc1`, and the battery changed only in rows that run order 4 with the stage projection. **Both hold:** every plotfile is identical to `prc1`, and the battery reads 21 identical, 0 changed (no battery row reaches the stage projection). The references are re-recorded from this cycle; the 30 November set is kept as `ref_pre_prc` (scratchpad and `~/src/PSAMR-trial/imex_scratch_backup/refs_data`). The battery fingerprint `aud_ref` is unchanged.
 
 GPU implications: none new. The kernel is the one R5prc and O4prc ran on the device; only the default value of a host-read dial changes. Any CUDA build of `PSAMR_advance.cpp` keeps its hour in ptxas.
+
+## 13. J5: which order is right about the head, order 2 one level finer (planned 19 December 2026, Marc's word)
+
+After the fix the order-4 jet's liquid is order 2's, but its head still lags order 2's by 6 base cells at 10.5 ms, with its steepest axis gradient at $x \approx 0.137$ m against order 2's $0.150$. Neither has been shown converged. On the tube (section 12) order 2's error shrank by 0.6 to 0.8 per doubling and order 4 was about 3 times more accurate in the mechanical fields, which suggests the lag is order 2's error; the tube is one-dimensional and the jet is not.
+
+- **The run.** Order 2 on the jet deck with the same-code order-2 run's settings (`demo3_3d_L4_m6_o2_same`: `ps_strang=1`, `ps_rk_project=1`, `ps_rk_project_stall=1e-6`, `ps_wp_pos_cont=1`, `ps_mu=0.2`, the order's own settings at the inputs file's order-2 values), with `amr.max_level=3` and the three tags' own `max_level` (`ldtag`, `atag`, `pgtag`) raised from 2 to 3: finest cells 2.0 mm against 3.9. Base grid, tag thresholds and the noise seed unchanged. To 10.5 ms, plotfiles every 100 steps, checkpoints every 250, binary `prc.ex` (`80246a42`, O4prc's). Order 2 here does not reach the stage projection (it runs only on the method-of-lines path), so `ps_pr_closure` does not touch it.
+- **Steps.**
+  1. *Code control*: `prc.ex` at order 2 on three levels to step 200, compared with `o2_same`'s step-200 plotfile by `j5_compare.py`. Expected identical by every measure; if not, the code between the binaries moves order 2 and the plan stops.
+  2. *Sizing*: `o2_same`'s checkpoint at step 1500 restarted with level 3 allowed, for 10 steps: level-3 cells, seconds per step and memory at the time that matters.
+  3. *The run*, queued behind Marc's ERF job on the GPU, launched only if step 2 reads at most 40 s per step and 40 GB; otherwise the numbers go to Marc first.
+- **Measures** (`j5_compare.py`, each place from the finest level covering it), at matched times for order 2 on three levels, order 2 on four, and O4prc: head position; position of the steepest axis pressure gradient (its size grows with resolution at any shock, so only its place is compared); liquid mass; coldest Independent liquid.
+- **Predictions.**
+  - (a) Sizing: level 3 holds 5 to 20 M cells at 10.5 ms, at 15 to 40 s per step and at most 30 GB. Falsifier: any outside its range (changes the plan, not the reading).
+  - (b) Head: if order 4's head is the more accurate, the four-level order-2 head moves back toward it by 1.5 to 3 base cells at 10.5 ms (the lag from 6 to 3 to 4.5). Falsifiers: it moves less than 1 base cell, the measure's floor (order 2's head settled at this resolution, the lag order 4's own error, the reconstruction next); or it moves forward, away from order 4.
+  - (c) Near-orifice shock: the four-level order-2 steepest-gradient position moves from 0.150 m toward 0.137 m by at least a third of the gap. Falsifier: it stays within one level-3 cell of 0.150 m.
+- **What it cannot show:** one finer level gives a direction, not convergence. Order 4 on four levels (about 3.3 times the cost, 30 hours or more) is left for later.
+
+GPU implications: no code change; the device runs an existing binary.
