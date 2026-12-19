@@ -1009,3 +1009,4 @@ GPU implications: none; existing binary.
 
 GPU implications: none; existing binary.
 - **Held (19 December, Marc's word).** The launch at 17:10 stopped at start, out of memory: two ERF jobs of Marc's (started 16:58 and 17:02) held about 82 GB, leaving 14.6 GB against the 32 GB asked. Nothing ran. The script is `~/tmp/o4vt.sh` on peart (backup in `imex_scratch_backup`); it needs about 34 GB free for 10 to 15 hours, and an ERF job of 73.5 GB started beside it would fail.
+- **Launched (19 December, 19:57, Marc's word)** on the free GPU; the failed start's folder is kept as `O4VT_oom`.
