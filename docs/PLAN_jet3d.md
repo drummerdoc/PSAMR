@@ -1024,3 +1024,18 @@ GPU implications: none; existing binary.
 - **Correction (20 December).** The first version of this record said the domain holds 0.57 % less mass in order 4 and that order 4 puts less mass through the orifice. Both were wrong. `j5_compare.py`'s inventory is liquid mass (the integral of `alpha1_rho1`). Total mass differs by 0.035 % (178.313 against 178.376 kg). The mass flow at x = 0.001 m is 363–365 kg/s in both orders at five times from 1.7 to 10.5 ms; order 4's inlet momentum flux is about 1 % lower. The difference near the nozzle is in the first shock on the axis: at 10.5 ms on level 2 order 4 has reversed flow behind it (lowest axis velocity −117 m/s at x = 0.150 m) and order 2 does not (lowest +197 m/s). Read by a planning agent and checked independently (`axis_chk.py`, backup in `imex_scratch_backup`).
 
 GPU implications: none; existing binary.
+
+### 13.5 The orifice test, step 1: cross restart (planned 20 December, Marc's word)
+
+The question (from a planning agent's read of the existing plotfiles, section 13.4's correction): which first shock on the axis is right? Order 4 has a sharp shock about one base cell nearer the nozzle, with a reversed-flow bubble behind it (20–55 mm long, under 16 mm in radius) from about 3 ms. Order 2 has a smeared shock and no reversal. The head lag starts at about 4 ms and grows about 1 base cell per ms, which fits the bubble feeding the head about 2 ms later. Three readings: (a) order 2 under-resolves a real disk; (b) the bubble is a grid instability of the less dissipative order-4 path; (c) both are stable states and start-up picks one. Step 1 tests (c) cheaply, at the present resolution.
+
+- **Run X2:** order 2's settings exactly (o2_same's, as in the section 13.1 control), restarted from order 4's checkpoint `chk_O4prc00500` (4.072 ms), to 7.0 ms.
+- **Run X4:** O4prc's settings exactly, restarted from order 2's checkpoint `chk_s00500` (4.136 ms), to 7.0 ms.
+- Both use binary `prc.ex`, three levels, the deck's tags, and plotfiles every 20 steps. They run one after the other on peart's GPU after a 5-step trial of each; whether one path's checkpoint restarts under the other is not yet known. Estimates: X2 about 0.5 h (arena 12 GB), X4 about 1.5 h (arena 24 GB).
+- **Controls:** the donor runs themselves, O4prc and o2_same over the same times, measured the same way.
+- **Measure** (`axis_ts.py`), at every plotfile: the lowest axis velocity on level 2 for x = 0.08–0.40 m (cells within 8 mm of the axis), and its place. Also `j5_compare.py`'s steepest axis dP/dx and its position.
+- **Prediction:** each run takes on its own scheme's structure within 1 ms. X2's lowest axis velocity stays above 170 m/s in every plotfile after 5.1 ms. X4 shows reversed flow (below 0) in at least one plotfile by 5.2 ms, and in at least as large a share of its plotfiles from 5.2 to 7.0 ms as O4prc shows over the same times. The steepest dP/dx moves to each scheme's own place (order 2 at 0.147–0.152 m, order 4 at 0.127–0.145 m).
+- **Falsifier:** either run keeps its donor's structure to 7.0 ms (X2 still reversing, or X4 never reversing). Then two structures are both stable (reading c), start-up history matters, and step 2 (one more level at the orifice) must run from step 0 rather than from a checkpoint.
+- **Also, no GPU:** read the order-4 positivity, fallback and projection counters in `run_O4VT.log`.
+
+GPU implications: none; existing binary, no code change.
