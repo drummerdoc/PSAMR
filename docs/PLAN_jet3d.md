@@ -1010,3 +1010,17 @@ GPU implications: none; existing binary.
 GPU implications: none; existing binary.
 - **Held (19 December, Marc's word).** The launch at 17:10 stopped at start, out of memory: two ERF jobs of Marc's (started 16:58 and 17:02) held about 82 GB, leaving 14.6 GB against the 32 GB asked. Nothing ran. The script is `~/tmp/o4vt.sh` on peart (backup in `imex_scratch_backup`); it needs about 34 GB free for 10 to 15 hours, and an ERF job of 73.5 GB started beside it would fail.
 - **Launched (19 December, 19:57, Marc's word)** on the free GPU; the failed start's folder is kept as `O4VT_oom`.
+
+### 13.4 Result: order 4's head does not move when refined either (20 December; peart GPU, `demo3_3d_L5_o2/O4VT`)
+
+- **The run.** 1344 steps to 10.5 ms, exit 0, no NaN or abort in the log; 19:57 to 04:53, 32 125 s, 23.9 s per step on average (the sizing's 41.5 s was a regrid-heavy sample), arena 32.4 GB.
+- **The test counts:** the head reads from level 2 at every one of the 14 paired times.
+- **Against O4prc** (same scheme, head unrefined; pairs matched to under 3e-6 s): the refined head is ahead by +0.00 to +1.12 base cells at every time, and by **+0.12 base cells at 10.5 ms** (1.6035 against 1.6016 m). Mass inventory within 3.4e-4. The shear thickness at x = 0.25 m is unchanged (8.4 cells).
+- **Against VT** (order 2, head refined; gap 0 at 10.5 ms): heads 1.6035 against 1.7012 m, a lag of **6.25 base cells** (6.4 against the unrefined order 2, section 13.2).
+- **Prediction refuted.** The prediction was at least 3 of the 6 cells forward; the falsifier, under 1 cell, holds. Both heads hold under refinement of the head region, so the lag is not made at the head on the base grid. Following the falsifier, it comes from elsewhere. The orifice region is the leading suspect, and neither run refines it further.
+- **Pointers to the orifice, already in these files (not yet tested):**
+  - The steepest axis pressure gradient sits at x = 0.129–0.145 m in order 4 against 0.148–0.152 m in order 2. That is about one base cell nearer the nozzle, and it is 2–4 times steeper in order 4, with or without head refinement.
+  - At 10.5 ms the domain holds 0.57 % less mass in order 4 (0.8949 against 0.9000 kg), refined or not, while order 4's peak axial velocity is 2.7 % higher (358 against 349 m/s).
+  - So order 4 puts slightly less mass through the orifice, or carries it differently, and the shock structure near the nozzle differs. Whether that accounts for a 6 % slower head is not shown.
+
+GPU implications: none; existing binary.
