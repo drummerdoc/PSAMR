@@ -1039,3 +1039,31 @@ The question (from a planning agent's read of the existing plotfiles, section 13
 - **Also, no GPU:** read the order-4 positivity, fallback and projection counters in `run_O4VT.log`.
 
 GPU implications: none; existing binary, no code change.
+
+### 13.6 Result: the bubble and the head lag follow the history, not the scheme (20 December; peart GPU, `demo3_3d_L5_o2/xr`)
+
+- **Runs.** Both 5-step trials passed: each path's checkpoint restarts under the other's settings. X2 (order 2 from order 4's state): 374 steps, 4.07 to 7.0 ms, 24 min, 7.6 GB used. X4 (order 4 from order 2's state): 369 steps, 4.14 to 7.0 ms, 81 min, 13.0 GB used. Both exit 0, no NaN or abort; step sizes equal to the controls' (7.6 to 7.9e-6 s; X4's last 1.6e-6 s is the step cut to reach 7.0 ms).
+- **Lowest axis velocity, level 2, x = 0.08–0.40 m** (`axis_ts.py`, every 20 steps):
+
+| Time | O4prc (control) | X2: order 2 from order 4 | o2_same (control) | X4: order 4 from order 2 |
+|---|---|---|---|---|
+| 4.1–4.2 ms (start) | −190 to −205 | −183 | +177 to +180 | +178 |
+| 4.7 ms | −157 | −138 | +194 | +177 |
+| 5.2 ms | −123 | −104 | +194 | +191 |
+| 5.5 ms | −75 | −46 | +189 | +125 |
+| 5.7 ms | −53 | −37 | +185 | +113 |
+| 6.0 ms | −41 | −9 | +194 | +149 |
+| 6.1 ms | −52 | +19 | +195 | +168 |
+| 6.4 ms | −39 | +87 (now at x 0.36) | +191 | +167 |
+| 7.0 ms | −83 | +92 (x 0.37) | +190 | +82 (x 0.37) |
+
+  - X2 tracks O4prc's own decay of the bubble within 15–35 m/s until 5.5 ms, then loses the reversal at 6.1 ms while O4prc's bubble holds and deepens again (−83 at 7 ms). After that X2's lowest axis value sits downstream at x = 0.36 m, the remnant moving away.
+  - X4 never reverses in 2.9 ms. Its lowest value dips to 113 m/s at 5.7 ms; order 2's stays at 185–197.
+- **Shock.** X4's steepest axis dP/dx sits where order 2's does (0.152 m) and is 2.2–2.7 times as steep. X2's is as steep as order 2's own (1.09) by 7 ms. Sharpness belongs to the scheme; place and bubble go with the history.
+- **Heads at 7.0 ms** against o2_same, corrected for the 38 µs pair gap (about 0.4 base cells): X4 −0.6 base cells (within the 1.4-cell floor); X2 −3.6; O4prc −3.8. At 5.7 ms X4 is level with order 2 (0.0) and X2 is 2 cells behind. **The head lag goes with the bubble, not with the order.** Order 4 without the bubble keeps order 2's head; order 2 carrying the bubble for 2 ms makes order 4's lag.
+- **Prediction refuted.** X2 was not above 170 m/s after 5.1 ms: it kept the reversal for 1.9 ms and is not above 170 by 7 ms. X4 did not reverse by 5.2 ms, nor at all. **The falsifier holds for X4:** order 4 keeps the donor's no-bubble structure to 7.0 ms. For X2 it holds only in part: order 2 erases the bubble, but in about 2 ms, not 1.
+- **Reading.** Reading (c), for order 4: it holds both structures, the bubble (O4prc, to 10.5 ms) and none (X4, to 7 ms). Which one it holds is set by its start-up, where the bubble formed between 2.5 and 3.3 ms. Order 2 holds only the no-bubble structure. The 6-cell head lag at 10.5 ms is the bubble's product, not a property of order 4's scheme on the jet as such. Not shown: which structure is physically right; whether X4 would form a bubble later than 7 ms; whether a finer grid at the orifice removes order 4's second structure or order 2's inability to hold it.
+- **Consequence for step 2:** as the falsifier says, the orifice refinement must run from step 0, not from a checkpoint. The bubble's formation in order 4's start-up (2.5–3.3 ms, O4prc plotfiles every 20 steps) can be read first without the GPU.
+- **The order-4 counters** (positivity, fallback, projection stall) cannot be read from any existing GPU jet log: they print only with `PSAMR.ps_diag_mass=1`, which none of those runs set.
+
+GPU implications: none; existing binary.
