@@ -1084,3 +1084,24 @@ Read from O4prc and o2_same at matched times (`axis_ts.py`, `axis_prof.py`: leve
   - The floor sets both runs' pre-shock temperature, so the disk strength depends on how the floor is applied there.
 
 GPU implications: none; analysis only.
+
+### 13.8 Two more levels at the nozzle axis: sizing (20 December, Marc's word "Size it")
+
+- **Grid.** Level 3 (1.95 mm) in a box x = 0–0.26 m, within 85 mm of the axis in y and z. Level 4 (0.98 mm) in a narrow box x = 0.08–0.24 m, within 30 mm of the axis. The other tags stay at level 2. Script `~/tmp/sz4.sh` on peart (backup in `imex_scratch_backup`). The solver subcycles, so the base step is unchanged.
+- **Sizing.** Each order restarted from its own step-500 checkpoint (4.1 ms) with its own settings, 10 base steps, on the free GPU, both exit 0.
+  - Cells: level 3 2.36 M (12–36 grids), level 4 1.77 M (12 grids). Blocking and buffers make level 4 about three times the box's own volume.
+  - Order 2: 20.5 s per base step, 14.0 GB.
+  - Order 4: 69.8 s per base step, 24.1 GB.
+- **Estimates from step 0.** The two boxes are fixed, so the added cost per step is constant: order 2 about 17 s, order 4 about 57 s. The base cost is taken from O4prc's log (cumulative 4574 s to step 560, 10 001 s to 880, 19 460 s to 1345) and, for order 2, 1/3.4 of it (X2 against X4, section 13.6).
+
+| End time | Order 2 | Order 4 |
+|---|---|---|
+| 4.5 ms (about 560 steps) | 3.0 h | 10.2 h |
+| 7.0 ms (about 880 steps) | 5.0 h | 16.8 h |
+| 10.5 ms (about 1345 steps) | 7.9 h | 27 h |
+
+  Memory grows with the jet: order 4 about 24 GB at 4 ms, likely 28–32 GB later. Order 2 (14 GB) fits beside a 73.5 GB ERF job on the GPU; order 4 does not.
+- **Proposed run (not launched).** Both orders from step 0 to 4.5 ms, order 2 first, with checkpoints every 250 steps so either can be extended to 7 ms. Plotfiles every 20 steps. Measures: `axis_ts.py` and `axis_prof.py` (level 4 on the axis), `rad_prof.py` behind the shock, and the disk radius in mm.
+- **Prediction to fix before the launch.** If the disk is physical, by 3.5–4.5 ms both orders on level 4 show a normal shock on the axis with a slow wake (axis velocity under 120 m/s within 10 mm behind the shock). The disk radius is 4–9 mm in both, and the shock positions agree within 4 mm. Falsifier: order 2's wake stays above 170 m/s while order 4's reversal vanishes or its disk radius falls under 2 level-4 cells; then order 4's bubble is a grid effect. If the orders still disagree on level 4, neither has converged; the next check is a further level or a cheaper axisymmetric run.
+
+GPU implications: none; existing binary.
