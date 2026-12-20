@@ -1067,3 +1067,20 @@ GPU implications: none; existing binary, no code change.
 - **The order-4 counters** (positivity, fallback, projection stall) cannot be read from any existing GPU jet log: they print only with `PSAMR.ps_diag_mass=1`, which none of those runs set.
 
 GPU implications: none; existing binary.
+
+### 13.7 The start-up read: how order 4's bubble forms (20 December; existing plotfiles, no GPU)
+
+Read from O4prc and o2_same at matched times (`axis_ts.py`, `axis_prof.py`: level 2, the mean of the 4 cells around the axis, at r = 2.8 mm; `rad_prof.py`: a radial line along +y at one x; backups in `imex_scratch_backup`).
+
+- **Lowest axis velocity, x = 0.08–0.40 m.** The two orders agree within 5 m/s, at the same place, to 2.05 ms. From 2.2 ms order 4's minimum sits at its first shock (x = 0.150–0.158 m), at 46–75 m/s; order 2's sits far downstream (0.37–0.40 m), at 60–97 m/s. Order 4's value then falls steadily: +54 m/s at 2.84 ms, +14 at 2.99, −36 at 3.15, −69 at 3.31, −113 at 3.62, −190 at 4.07. Order 2's lowest value jumps to +185 at 3.50 ms and stays there.
+- **Both orders make the same strong normal shock in the start-up.** At 1.57 ms both have a normal shock on the axis at x ≈ 0.135–0.143 m with about 120 m/s behind it (pressure 0.42–0.46 → 2.2–2.4 MPa). Order 4's is a one-cell jump, one cell further upstream; order 2's spans two cells.
+- **Then they part.** Between 1.6 and 2.2 ms order 2's shock moves to 0.150 m and spreads over 3–4 level-2 cells. The flow behind it speeds up (161 m/s at 1.90 ms, 225–237 at 2.23 ms, about 200 from 2.8 ms): a converging, weaker shock. Order 4's stays a one-cell jump at 0.146–0.150 m. The flow behind it slows (107–123 m/s at 1.89 ms, 47 at 2.21, 65 at 2.84) until it reverses (−7 and −22 m/s at 3.15 ms).
+- **Ahead of the shock order 4 expands further.** Both orders sit on the 216.6 K temperature floor from x ≈ 0.064 m to the shock. Order 4 reaches 0.32–0.38 MPa and 361–365 m/s just ahead of it; order 2 reaches 0.45–0.52 MPa and 348–354 m/s. Order 4 is below the triple-point pressure (0.518 MPa) there, order 2 at about it. Pressure behind the shock is about the same in both (2.8–3.6 MPa).
+- **The difference is narrow.** At 2.84 ms, 12 mm behind the shock (x = 0.162 m), the radial line shows order 4's slow core only at r ≈ 3 mm (86 m/s against order 2's 196). At r = 6–14 mm order 4 runs at 185–200 m/s with a wider high-pressure region (3.4–3.6 MPa to r = 14 mm; order 2 falls to 2.8 MPa there). From r = 21 mm out the two agree within 2 % in velocity and pressure. The core is about 6 mm in radius, **1.5 level-2 cells**. The converging flow from the barrel shock (radial velocity −50 to −60 m/s at r = 20–40 mm) is the same in both.
+- **Reading.** Both orders start with a Mach-disk-like normal shock. Order 2 then smears it into a converging shock with no disk, while order 4 keeps a sharp disk about 6 mm in radius, whose wake on the axis slows and then reverses. The disk sits on 1–2 cells around the axis in both runs, so **neither run resolves it**. Which outcome is physical cannot be read from these grids. A small Mach disk is plausible for this pressure ratio, as is a grid effect of a feature a cell or two wide on a Cartesian axis. The earlier statement that the bubble "first appears between 2.5 and 3.3 ms" (section 13.4's correction) holds for the reversal; the structures part at about 1.6–2.2 ms.
+- **Consequence for step 2.** One more level (1.95 mm) puts only about 3 cells across the disk radius. To decide, the orifice refinement needs two more levels (0.98 mm, about 6 cells) in a narrow box around the axis, roughly x = 0.10–0.25 m and r < 30 mm, from step 0. Not sized.
+- **Side notes, not tested:**
+  - Order 4's deeper expansion ahead of the shock may come from its sharper capture of the expansion fan, or from the temperature floor acting on a lower-pressure state.
+  - The floor sets both runs' pre-shock temperature, so the disk strength depends on how the floor is applied there.
+
+GPU implications: none; analysis only.
