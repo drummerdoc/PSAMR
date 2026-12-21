@@ -1133,3 +1133,24 @@ GPU implications: none; existing binary.
 - **Next options (not chosen).** A further level at the axis (0.49 mm; order 4 cost roughly 3x again), or a cheaper axisymmetric (r-z) run of the nozzle region at much finer cells in both orders, which removes the Cartesian-axis question too.
 
 GPU implications: none; existing binary.
+
+### 13.10 One more level at the nozzle axis (level 5, 0.49 mm): sizing (21 December, Marc's word "Size a finer level")
+
+- **Grid.** The 13.8 grid plus level 5 (0.49 mm) in a box x = 0.12–0.20 m, within 15 mm of the axis in y and z. It covers the shock (x = 0.140–0.150 m), the slow core and order 4's reversal (to x ≈ 0.175 m) and the disk (radius up to 8 mm, now about 16 cells). The deck lists `regrid_int` for four levels only, so the run needs `amr.regrid_int="2 2 2 2 2"` as well as five `ref_ratio` and `n_error_buf` values; the first attempt stopped at start-up for lack of it. Script `~/tmp/sz5.sh` on peart (backup in `imex_scratch_backup`).
+- **Sizing.** Each order restarted from its own n45 step-500 checkpoint (4.07 ms) with its own settings, 10 base steps, on the free GPU, both exit 0, no NaN, mass drift zero.
+  - Level 5: 1.92 M cells in 16 grids (levels 3 and 4 as before).
+  - Order 2: 45.0 s per base step (21.0 s without level 5 at the same steps), 16.7 GB.
+  - Order 4: 153.5 s per base step (71.3 s without), 26.7 GB.
+  - Level 5 takes 32 substeps per base step, so its 1.9 M cells cost more than levels 3 and 4 together: +24 s per step for order 2, +82 s for order 4.
+- **Estimates.** The box is fixed, so the added cost per step is constant; the rest is taken from the n45 runs (order 2 11 014 s, order 4 35 692 s to 4.5 ms).
+
+| Run | Order 2 | Order 4 |
+|---|---|---|
+| step 0 to 4.5 ms (about 556 steps) | 6.8 h | 22.6 h |
+| from n45's step-250 checkpoint (about 2.1 ms) to 4.5 ms (about 306 steps) | 3.8 h | 13.1 h |
+
+  Memory is small beside the ERF jobs' 73.5 GB for order 2; order 4 at about 27 GB does not fit beside them. Disk: about 1.2 GB per plotfile, 13 TB free.
+- **Choice of start.** A start from step 0 lets level 5 see the disk form (1.6–2.2 ms). A start from the 2.1 ms checkpoint is 12 h cheaper in total and still covers the parting of the orders (from 3.4 ms), but the disk then formed on level 4, and section 13.6 showed that this jet keeps its start-up history. Proposed: from step 0, order 2 first (about 29 h in all). Not launched.
+- **Prediction to fix before the launch.** If 0.98 mm is near converged for the wake, each order at 3.5–4.5 ms on level 5 keeps its own level-4 behaviour: the lowest axis velocity within 10 mm behind the shock changes by less than 30 m/s and the slow-core radius by less than 1 mm against its own n45 run (order 2 wake 150–180 m/s, no slow core; order 4 wake 14–30 m/s, core 5–6 mm, reversal −65 to −74 m/s). Falsifier: a change of more than 50 m/s in either order's wake or reversal, or the orders moving toward each other (order 4's wake speeding up or order 2's slowing) — then 0.98 mm is not converged and the direction of change says which order's behaviour survives refinement.
+
+GPU implications: none; existing binary.
