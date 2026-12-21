@@ -1105,3 +1105,31 @@ GPU implications: none; analysis only.
 - **Prediction to fix before the launch.** If the disk is physical, by 3.5–4.5 ms both orders on level 4 show a normal shock on the axis with a slow wake (axis velocity under 120 m/s within 10 mm behind the shock). The disk radius is 4–9 mm in both, and the shock positions agree within 4 mm. Falsifier: order 2's wake stays above 170 m/s while order 4's reversal vanishes or its disk radius falls under 2 level-4 cells; then order 4's bubble is a grid effect. If the orders still disagree on level 4, neither has converged; the next check is a further level or a cheaper axisymmetric run.
 
 GPU implications: none; existing binary.
+
+### 13.9 Result: the slow wake is real in both orders, the reversal is order 4's and shrinks when refined (21 December; peart GPU, `demo3_3d_L5_o2/n45`)
+
+- **Runs.** The 13.8 grid from step 0 to 4.5 ms, launched on Marc's word "Launch both" (script `~/tmp/n45.sh`, backup in `imex_scratch_backup`). Order 2: 555 steps, 3.1 h, 14.8 GB, exit 0. Order 4: 557 steps, 9.9 h, 24.6 GB, exit 0, mass drift zero (`ps_diag_mass=1`). Plotfiles every 20 steps, checkpoints every 250 (`chk_n00500` in both).
+- **Measures.** `n45_read.py` (new, on the finest level): on the axis (mean of the 4 cells around it) the shock is the largest pressure rise over 2 cells in x = 0.09–0.23 m; the wake is the axis velocity within 10 mm behind it; the disk radius is the contiguous radius from the axis over which the local pressure rise is at least half the axis one; the slow-core radius is where the velocity 5 mm behind the shock is under 120 m/s. `axis_ts.py` gives the lowest velocity within 8 mm of the axis on level 4 (x = 0.08–0.24 m). Output in `n45/read_o2.txt` and `read_o4.txt`.
+
+| t [ms] | shock x [m] o2 / o4 | wake min [m/s] o2 / o4 | lowest u near axis [m/s] o2 / o4 | disk radius [mm] o2 / o4 | slow core [mm] o2 / o4 |
+|---|---|---|---|---|---|
+| 1.73 | 0.144 / 0.142 | 120 / 129 | | 15.6 / 17.6 | 0 / 0 |
+| 2.05 | 0.150 / 0.146 | 78 / 64 | 76 / 42 | 6.8 / 6.8 | 3.9 / 4.9 |
+| 2.53 | 0.148 / 0.145 | 40 / 47 | 20 / 36 | 4.9 / 6.8 | 2.0 / 3.9 |
+| 2.99 | 0.148 / 0.146 | 41 / 33 | −3 / −34 | 3.9 / 7.8 | 1.0 / 4.9 |
+| 3.29 | 0.148 / 0.145 | 49 / 31 | −3 / −36 | 3.9 / 6.8 | 1.0 / 4.9 |
+| 3.61 | 0.150 / 0.145 | 166 / 17 | 80 / −48 | 4.9 / 7.8 | 0 / 4.9 |
+| 4.07 | 0.150 / 0.145 | 179 / 14 | 147 / −73 | 3.9 / 7.8 | 0 / 4.9 |
+| 4.50 | 0.147 / 0.140 | 154 / 23 | 148 / −65 | 3.9 / 7.8 | 0 / 5.9 |
+
+- **What the finer grid shows.**
+  - Both orders form the same normal shock on the axis (x = 0.142–0.150 m, within 3–5 mm of each other) with a slow wake behind it from about 2.0 ms. Order 2 on this grid makes the slow wake too (20–60 m/s, reversing weakly to −3 m/s at 3.0–3.3 ms). On level 2 it never did (about 200 m/s). **The slow wake behind a small disk is a real feature once resolved, not an order-4 artefact.**
+  - From 3.4 ms the orders part. Order 2's wake speeds back up to 145–185 m/s and its slow core vanishes. Order 4 keeps a slow wake (14–30 m/s) and a slow core of 5–6 mm, with a reversed region about 20 mm behind the shock reaching −65 to −74 m/s. On level 2 order 4's reversal was −190 m/s at 4.07 ms; at 4x finer it is −73 m/s.
+  - Order 4's shock drifts upstream at the end (0.145 to 0.140 m in 4.0–4.5 ms); order 2's moves less (0.150 to 0.147).
+- **Against the 13.8 prediction.**
+  - The prediction (both orders keep a slow wake under 120 m/s from 3.5 to 4.5 ms, disk 4–9 mm in both, shocks within 4 mm) **fails**: it holds for order 4 only. Order 2's wake is 154–179 m/s; its disk is 3.9–4.9 mm (on the low edge); the shocks are 3–7 mm apart.
+  - The falsifier **half fires**. Order 2's wake stays fast, mostly above 170 m/s, but order 4's reversal does not vanish and its slow core stays at 5 level-4 cells. The reversal strength depends on the grid (−190 to −73 m/s between 3.9 and 0.98 mm cells); the slow core does not go away.
+- **Reading.** The disk and its slow wake are physical at this resolution in both orders through 3.3 ms. Whether the wake then stays slow (order 4) or recovers (order 2) is **not converged** at 0.98 mm: the two orders disagree on it, and order 4's own reversal changed by a factor of 2.6 between the two grids. The 6-cell head lag at 10.5 ms follows this wake (section 13.6), so the head question is not settled by this run either. Neither order can be called right about the jet head from the runs in hand.
+- **Next options (not chosen).** A further level at the axis (0.49 mm; order 4 cost roughly 3x again), or a cheaper axisymmetric (r-z) run of the nozzle region at much finer cells in both orders, which removes the Cartesian-axis question too.
+
+GPU implications: none; existing binary.
