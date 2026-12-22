@@ -1154,3 +1154,45 @@ GPU implications: none; existing binary.
 - **Prediction to fix before the launch.** If 0.98 mm is near converged for the wake, each order at 3.5–4.5 ms on level 5 keeps its own level-4 behaviour: the lowest axis velocity within 10 mm behind the shock changes by less than 30 m/s and the slow-core radius by less than 1 mm against its own n45 run (order 2 wake 150–180 m/s, no slow core; order 4 wake 14–30 m/s, core 5–6 mm, reversal −65 to −74 m/s). Falsifier: a change of more than 50 m/s in either order's wake or reversal, or the orders moving toward each other (order 4's wake speeding up or order 2's slowing) — then 0.98 mm is not converged and the direction of change says which order's behaviour survives refinement.
 
 GPU implications: none; existing binary.
+
+### 13.11 Result: order 4 holds its near-axis structure when refined again; order 2 moves toward it (22 December; peart GPU, `demo3_3d_L5_o2/n5`)
+
+- **Runs.** The 13.10 grid (level 5, 0.49 mm, box x = 0.12–0.20 m, within 15 mm of the axis) from step 0 to 4.5 ms, launched on Marc's word "Launch from step 0" (`~/tmp/n5.sh`). Order 2: 556 steps, 6.6 h, 17.0 GB, exit 0. Order 4: 557 steps in three parts, paused twice by Marc to free the GPU (AMReX `dump_and_stop` file, which checkpoints and exits at the next tenth step): steps 0–420 (16.2 h), 420–450 (1.3 h), 450–557 (4.6 h), 27.2 GB, each exit 0, no NaN, mass drift zero (`ps_diag_mass=1`). Restart script `~/tmp/n5r.sh CHK` with the original command-line settings; each restart's first step lands one time step after its checkpoint. The GPU run is not bitwise reproducible anyway, so the restarts add nothing beyond round-off. Measures as in 13.9 (`n45_read.py`, now on level 5, skipping missing values at the box edge; `axis_ts.py`, lowest velocity within 8 mm of the axis on level 5, x = 0.12–0.20 m). Output in `n5/read_o2.txt` and `read_o4.txt`.
+
+Order 4, 0.98 mm (n45) against 0.49 mm (n5):
+
+| t [ms] | shock x [m] | wake min [m/s] | lowest u near axis [m/s] | disk radius [mm] | slow core [mm] |
+|---|---|---|---|---|---|
+| 2.99 | 0.146 / 0.146 | 33 / 48 | −34 / −26 | 7.8 / 7.3 | 4.9 / 4.9 |
+| 3.60 | 0.145 / 0.145 | 17 / 27 | −48 / −31 | 7.8 / 7.3 | 4.9 / 4.9 |
+| 3.90 | 0.145 / 0.145 | 29 / 37 | −66 / −44 | 7.8 / 6.8 | 4.9 / 4.9 |
+| 4.06 | 0.145 / 0.145 | 14 / 33 | −73 / −67 | 7.8 / 6.8 | 4.9 / 4.4 |
+| 4.21 | 0.144 / 0.145 | −18 / 2 | −74 / −66 | 6.8 / 6.3 | 4.9 / 4.4 |
+| 4.37 | 0.142 / 0.143 | −17 / 7 | −71 / −41 | 7.8 / 7.3 | 5.9 / 5.4 |
+| 4.50 | 0.140 / 0.141 | 23 / 46 | −65 / −60 | 7.8 / 7.3 | 5.9 / 4.9 |
+
+Order 2, 0.98 mm (n45) against 0.49 mm (n5):
+
+| t [ms] | shock x [m] | wake min [m/s] | lowest u near axis [m/s] | disk radius [mm] | slow core [mm] |
+|---|---|---|---|---|---|
+| 2.99 | 0.148 / 0.148 | 41 / 21 | −3 / 16 | 3.9 / 4.9 | 1.0 / 2.4 |
+| 3.60 | 0.150 / 0.149 | 166 / 36 | 80 / 9 | 4.9 / 3.9 | 0 / 2.0 |
+| 3.91 | 0.150 / 0.149 | 172 / 59 | 158 / 40 | 3.9 / 3.4 | 0 / 1.0 |
+| 4.07 | 0.150 / 0.149 | 179 / 72 | 147 / 54 | 3.9 / 2.9 | 0 / 0.5 |
+| 4.23 | 0.149 / 0.149 | 171 / 77 | 152 / 72 | 3.9 / 3.4 | 0 / 0.5 |
+| 4.38 | 0.148 / 0.148 | 144 / 11 | 142 / 2 | 3.9 / 2.9 | 0 / 1.0 |
+| 4.50 | 0.147 / 0.146 | 154 / 37 | 148 / 34 | 3.9 / 2.9 | 0 / 1.0 |
+
+(The near-axis minimum is over the finest level of each run; on level 4 it covers x = 0.08–0.24 m, on level 5 x = 0.12–0.20 m.)
+
+- **Against the 13.10 prediction.**
+  - **Order 4: holds.** From 0.98 to 0.49 mm the shock does not move (under 1 mm), the slow-core radius changes by at most 1 mm, the disk radius by 0.5–1 mm, and the wake minimum and the reversal by 2–22 m/s, all inside the 30 m/s and 1 mm bounds. The reversal stays (−41 to −67 m/s, against −65 to −74).
+  - **Order 2: the falsifier fires.** Its wake minimum drops by 100–150 m/s (from 144–179 to 11–77 m/s) and it keeps a slow core of 0.5–2.4 mm where it had none. It moves toward order 4's behaviour; order 4 does not move toward order 2's.
+- **What still differs at 0.49 mm.** Order 2 does not reverse (lowest +2 m/s), its slow core is 0.5–2 mm against order 4's 4.4–5.4 mm, its disk is smaller (2.9–3.4 mm against 6.3–7.3 mm, and shrinking with refinement), and its shock sits 3–5 mm downstream of order 4's.
+- **Reading.**
+  - Order 4's near-axis structure (Mach disk of about 7 mm radius, slow wake, a 5 mm slow core with backflow of about −60 m/s some 20 mm behind the shock) is the same on 0.98 and 0.49 mm cells: **converged to within the measures at 0.98 mm.** On level 2 (3.9 mm) it was overdone (reversal −190 m/s).
+  - Order 2 needs 0.49 mm to get the slow wake at all, and at 0.49 mm it is still moving. Its 0.98 mm recovery to 150–180 m/s was a grid effect.
+  - So on this question **the evidence favours order 4**: its answer is grid-stable and order 2 is heading toward it. Since the head lag follows this wake (section 13.6), order 4's 6-cell head lag at 10.5 ms is more likely the better answer than order 2's head position. Not proven: order 2 has not converged, its disk is moving the other way (shrinking), and the head itself was not run on these grids.
+- **Possible next step (not chosen).** Order 2 alone with one more level at the axis (0.24 mm), to see whether it keeps moving toward order 4 (slow core growing, reversal appearing). Sizing would come first; order 2 is the cheaper order.
+
+GPU implications: none; existing binary.
