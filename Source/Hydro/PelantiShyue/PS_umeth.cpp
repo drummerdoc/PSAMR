@@ -1987,8 +1987,15 @@ PS_umeth(const Box& bx,
                 Real ms = m1 + m2; if (!(ms > Real(1.0e-30))) ms = Real(1.0e-30);
                 Y1b = m1 / ms; Y2b = Real(1.0) - Y1b;
                 Real Uc[NVAR];
+#ifdef AMREX_USE_EB
                 for (int n = 0; n < NVAR; ++n) Uc[n] = uin_arr(i,j,k,n);
                 const PsPhaseSpeeds sp = ps_phase_speeds_from_state(Uc, l_pres);
+#else
+                //  Item C2: the cell's state from the store ps_cell_state_pass
+                //  filled (the same state; no second solve of the cell).
+                for (int n = 0; n < NVAR; ++n) Uc[n] = ps_finite_or(uin_arr(i,j,k,n), Real(0.0));
+                const PsPhaseSpeeds sp = ps_phase_speeds_from_cell(ps_cell_state_stored(Uc, l_pres, ps_est, i, j, k), l_pres);
+#endif
                 if (sp.rg1 != PsRegime::Absent && sp.rg2 != PsRegime::Absent) {
                     const Real k1 = sp.rho1 * sp.c1 * sp.c1;
                     const Real k2 = sp.rho2 * sp.c2 * sp.c2;

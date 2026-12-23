@@ -68,10 +68,9 @@ struct PsPhaseSpeeds {
 AMREX_GPU_HOST_DEVICE
 AMREX_FORCE_INLINE
 PsPhaseSpeeds
-ps_phase_speeds_from_state(const Real U[NVAR], const PsPres& pr) noexcept
+ps_phase_speeds_from_cell(const PsCellState& s, const PsPres& pr) noexcept
 {
     PsPhaseSpeeds o;
-    const PsCellState s = ps_cell_state(U, pr);
 
     // c_k by the core's own dispatch (ps_cell_speeds, PS_state.H; follow-up
     // 32): on the branch the core queried for P_k, at the same (rho_k, e_k);
@@ -85,6 +84,15 @@ ps_phase_speeds_from_state(const Real U[NVAR], const PsPres& pr) noexcept
     o.m1 = s.m1;  o.m2 = s.m2;  o.alpha1 = s.alpha1;  o.alpha2 = s.alpha2;
     o.rg1 = s.rg1;  o.rg2 = s.rg2;
     return o;
+}
+
+//  From the conserved array (ps_phase_speeds_from_cell over ps_cell_state).
+AMREX_GPU_HOST_DEVICE
+AMREX_FORCE_INLINE
+PsPhaseSpeeds
+ps_phase_speeds_from_state(const Real U[NVAR], const PsPres& pr) noexcept
+{
+    return ps_phase_speeds_from_cell(ps_cell_state(U, pr), pr);
 }
 
 //  Frozen (Wallis) mixture sound speed over ps_phase_speeds_from_state.
