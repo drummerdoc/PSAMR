@@ -1017,22 +1017,25 @@ inline State state_from_rho_e(const PRFluid& f, amrex::Real rho, amrex::Real e_t
     // back a plausible answer for an impossible input that nothing
     // downstream could tell apart.
     auto solve_single = [&](Phase3 ph, amrex::Real Ta, amrex::Real Tb) -> State {
-        State sa = state_from_T_v(f, Ta, v_m, ph, true);   // bracket end
-        State sb = state_from_T_v(f, Tb, v_m, ph, true);   // bracket end
-        if (e_target <= sa.e) {
+        //  The bracket ends' energies only (e_from_T_v, bitwise the full
+        //  state's e; GPU review item D): the rest of a bracket-end state
+        //  is never read.
+        const amrex::Real ea = e_from_T_v(f, Ta, v_m);   // bracket end
+        const amrex::Real eb = e_from_T_v(f, Tb, v_m);   // bracket end
+        if (e_target <= ea) {
 #if defined(PSAMR_PS_DIAG) && !defined(AMREX_USE_GPU)
             PS_CENSUS(n_noroot_lo);
 #endif
             ps_eos_noroot("below the coldest reachable state on this branch",
-                          double(rho), double(e_target), double(sa.e), double(Ta),
+                          double(rho), double(e_target), double(ea), double(Ta),
                           (ph == Phase3::Liquid) ? 1 : 2);
         }
-        if (e_target >= sb.e) {
+        if (e_target >= eb) {
 #if defined(PSAMR_PS_DIAG) && !defined(AMREX_USE_GPU)
             PS_CENSUS(n_noroot_hi);
 #endif
             ps_eos_noroot("above the hottest reachable state on this branch",
-                          double(rho), double(e_target), double(sb.e), double(Tb),
+                          double(rho), double(e_target), double(eb), double(Tb),
                           (ph == Phase3::Liquid) ? 1 : 2);
         }
         // A root is proven in (Ta,Tb).  The fast Newton is accepted only if
@@ -1048,7 +1051,7 @@ inline State state_from_rho_e(const PRFluid& f, amrex::Real rho, amrex::Real e_t
                     return mn;
             }
         }
-        amrex::Real a = Ta, b = Tb, fa = sa.e - e_target, fb = sb.e - e_target;
+        amrex::Real a = Ta, b = Tb, fa = ea - e_target, fb = eb - e_target;
         amrex::Real T = amrex::Real(0.5)*(a+b);
         for (int it = 0; it < 100; ++it) {
             amrex::Real c = (a*fb - b*fa)/(fb - fa);
@@ -1147,10 +1150,10 @@ inline bool state_from_rho_e_try(const PRFluid& f, amrex::Real rho, amrex::Real 
     // false with the nearest bracket end in `o`, same formulas and order
     // of operations as solve_single above.
     auto solve_single_try = [&](Phase3 ph, amrex::Real Ta, amrex::Real Tb, State& o) -> bool {
-        State sa = state_from_T_v(f, Ta, v_m, ph, true);   // bracket end
-        State sb = state_from_T_v(f, Tb, v_m, ph, true);   // bracket end
-        if (e_target <= sa.e) { o = sa; return false; }
-        if (e_target >= sb.e) { o = sb; return false; }
+        const amrex::Real ea = e_from_T_v(f, Ta, v_m);   // bracket end (item D)
+        const amrex::Real eb = e_from_T_v(f, Tb, v_m);   // bracket end
+        if (e_target <= ea) { o = state_from_T_v(f, Ta, v_m, ph, true); return false; }
+        if (e_target >= eb) { o = state_from_T_v(f, Tb, v_m, ph, true); return false; }
         {
             amrex::Real Tn = f.pr.Tc * amrex::Real(0.8);
             if (ps_newton_solve_T(f, v_m, e_target*f.M, Tn, 0, 0) &&
@@ -1162,7 +1165,7 @@ inline bool state_from_rho_e_try(const PRFluid& f, amrex::Real rho, amrex::Real 
                 }
             }
         }
-        amrex::Real a = Ta, b = Tb, fa = sa.e - e_target, fb = sb.e - e_target;
+        amrex::Real a = Ta, b = Tb, fa = ea - e_target, fb = eb - e_target;
         amrex::Real T = amrex::Real(0.5)*(a+b);
         for (int it = 0; it < 100; ++it) {
             amrex::Real c = (a*fb - b*fa)/(fb - fa);
@@ -1232,17 +1235,20 @@ inline bool state_from_rho_e_phase_try(const PRFluid& f, amrex::Real rho,
     constexpr amrex::Real T_MAX = amrex::Real(5000.0);
     const amrex::Real v_m = v_PR_from_rho(f, rho);
 
-    State sa = state_from_T_v(f, T_MIN, v_m, phase, true);   // bracket end
-    State sb = state_from_T_v(f, T_MAX, v_m, phase, true);   // bracket end
-    if (e_target <= sa.e || e_target >= sb.e) {
+    //  The bracket ends' energies only (e_from_T_v, bitwise the full
+    //  state's e; GPU review item D); the full end state is built only for
+    //  the no-root report.
+    const amrex::Real ea = e_from_T_v(f, T_MIN, v_m);   // bracket end
+    const amrex::Real eb = e_from_T_v(f, T_MAX, v_m);   // bracket end
+    if (e_target <= ea || e_target >= eb) {
 #if defined(PSAMR_PS_DIAG) && !defined(AMREX_USE_GPU)
-        if (e_target <= sa.e) PS_CENSUS(n_noroot_lo); else PS_CENSUS(n_noroot_hi);
+        if (e_target <= ea) PS_CENSUS(n_noroot_lo); else PS_CENSUS(n_noroot_hi);
 #endif
-        out = (e_target <= sa.e) ? sa : sb;   // nearest bound, for reporting only
+        out = state_from_T_v(f, (e_target <= ea) ? T_MIN : T_MAX, v_m, phase, true);   // nearest bound, for reporting only
         return false;
     }
 
-    amrex::Real a = T_MIN, b = T_MAX, fa = sa.e - e_target, fb = sb.e - e_target;
+    amrex::Real a = T_MIN, b = T_MAX, fa = ea - e_target, fb = eb - e_target;
     amrex::Real T = amrex::Real(0.5)*(a+b);
     for (int it = 0; it < 100; ++it) {
         amrex::Real c = (a*fb - b*fa)/(fb - fa);
