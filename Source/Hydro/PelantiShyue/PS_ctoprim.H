@@ -75,6 +75,36 @@ ps_augment_primitives(int i, int j, int k,
 }
 
 // ---------------------------------------------------------------------
+//  ps_cell_state_pass: the Pelanti-Shyue path's per-cell pass in place of
+//  hydro_ctoprim + ps_augment_primitives (GPU review items B2 and C, 23 Dec
+//  2026), whose q/qaux output the path does not read.  It solves each
+//  cell's state once, keeps the cell-average failure check (SITE_CTOPRIM)
+//  and the ctop_* counters, and stores the EOS part (PsEosStore) for the
+//  readers of the cell's state in PS_umeth.  U is read through
+//  ps_finite_or, as the order-2 faces read it.
+// ---------------------------------------------------------------------
+AMREX_GPU_HOST_DEVICE
+AMREX_FORCE_INLINE
+void
+ps_cell_state_pass(int i, int j, int k,
+                   amrex::Array4<const amrex::Real> const& u,
+                   amrex::Array4<amrex::Real> const& est,
+                   const PsPres& pr)
+{
+    amrex::Real U[NVAR];
+    for (int n = 0; n < NVAR; ++n) U[n] = ps_finite_or(u(i,j,k, n), amrex::Real(0.0));
+#if !defined(AMREX_USE_GPU)
+    hem::hem_diag::set(i, j, k, "ctoprim (ps_cell_state_pass), the cell's own state");   // for the no-root abort's message
+#endif
+    HEM_DEVFAIL_SCOPE(ps_dfs, i, j, k, hem::devfail::SITE_CTOPRIM);
+    const PsCellState s = ps_cell_state(U, pr);
+    ps_guard::count_ctop_seen();
+    if (s.host_floored) ps_guard::count_ctop_host_floor();
+    if (s.p1_substituted || s.p2_substituted) ps_guard::count_ctop_sub();
+    ps_cell_eos_store(s, est, i, j, k);
+}
+
+// ---------------------------------------------------------------------
 //  ps_mixture_pressure_from_cons: P_mix = a1 P1 + a2 P2 of the checked
 //  cell state from a local conserved NVAR vector.  Used by the plotfile
 //  pressure derive so the plotted pressure is the mixture pressure the

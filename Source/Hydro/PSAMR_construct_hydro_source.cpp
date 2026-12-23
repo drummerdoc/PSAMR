@@ -129,10 +129,24 @@ PSAMR::construct_hydro_source (const MultiFab& S,
             auto const& sarr    = S.const_array(mfi);
             auto const& hyd_src = src_to_fill.array(mfi);
 
-            // Resize Temporary Fabs
-            FArrayBox q(qbx, QVAR, amrex::The_Async_Arena());
-            FArrayBox qaux(qbx, NQAUX, amrex::The_Async_Arena());
-            FArrayBox src_q(qbx, QVAR, amrex::The_Async_Arena());
+            // Resize Temporary Fabs.  On the Pelanti-Shyue path (non-EB)
+            // q, qaux and src_q are not read: the per-cell pass
+            // ps_cell_state_pass fills ps_est instead, which takes q's
+            // place in the call to hydro_umdrv (PS_umeth's q argument).
+#if defined(USE_PS_HYDRO) && !defined(AMREX_USE_EB)
+            const bool l_ps_pass = (ps_hydro != 0);
+#else
+            const bool l_ps_pass = false;
+#endif
+            const Box& qabx = l_ps_pass ? Box::TheUnitBox() : qbx;
+            FArrayBox q(qabx, QVAR, amrex::The_Async_Arena());
+            FArrayBox qaux(qabx, NQAUX, amrex::The_Async_Arena());
+            FArrayBox src_q(qabx, QVAR, amrex::The_Async_Arena());
+#ifdef USE_PS_HYDRO
+            const Box& estbx = l_ps_pass ? qbx : Box::TheUnitBox();
+            FArrayBox ps_est(estbx, PsEosStore::NCOMP, amrex::The_Async_Arena());
+            auto const& ps_est_w = ps_est.array();
+#endif
 
             // Get Arrays to pass to the gpu.
             auto const& qarr    = q.array();
@@ -180,6 +194,13 @@ PSAMR::construct_hydro_source (const MultiFab& S,
 #else
             const int l_ps_hydro_ctop = 0;
 #endif
+#ifdef USE_PS_HYDRO
+            if (l_ps_pass) {
+                ParallelFor(qbx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+                    ps_cell_state_pass(i, j, k, sarr, ps_est_w, l_pres);
+                });
+            } else
+#endif
             ParallelFor(
               qbx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
 #ifdef AMREX_USE_EB
@@ -211,7 +232,7 @@ PSAMR::construct_hydro_source (const MultiFab& S,
               a{{AMREX_D_DECL(area[0].array(mfi), area[1].array(mfi), area[2].array(mfi))}};
 
         // Create source terms for primitive variables
-        if (!do_mol) {
+        if (!do_mol && !l_ps_pass) {
             const auto& src_in = sources_for_hydro.array(mfi);
             ParallelFor(
               qbx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
@@ -335,7 +356,11 @@ PSAMR::construct_hydro_source (const MultiFab& S,
                        false,
 #endif
                        bx, geom, phys_bc.lo(), phys_bc.hi(),
+#ifdef USE_PS_HYDRO
+                       sarr, hyd_src, l_ps_pass ? ps_est.const_array() : Array4<const Real>(qarr), qauxar, srcqarr, dx,
+#else
                        sarr, hyd_src, qarr, qauxar, srcqarr, dx,
+#endif
                        dt, ppm_type, plm_iorder, use_pslope,
                        use_flattening, transverse_reset_density,
                        small, small_dens, small_pres, PSAMRConstants::smallu, difmag,

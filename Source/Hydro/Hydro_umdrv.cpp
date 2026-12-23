@@ -60,7 +60,8 @@ hydro_umdrv (bool do_mol,
     auto const& bxg2 = grow(bx, 2);
     FArrayBox qec[AMREX_SPACEDIM];
     for (int dir = 0; dir < AMREX_SPACEDIM; dir++) {
-      const Box eboxes = amrex::surroundingNodes(bxg2, dir);
+      // Not read on the Pelanti-Shyue path (PS_umeth ignores it).
+      const Box eboxes = do_ps_hydro ? Box::TheUnitBox() : amrex::surroundingNodes(bxg2, dir);
       qec[dir].resize(eboxes, NGDNV, amrex::The_Async_Arena());
     }
     GpuArray<Array4<Real>, AMREX_SPACEDIM> qec_arr{
@@ -113,9 +114,15 @@ hydro_umdrv (bool do_mol,
     GpuArray<int,AMREX_SPACEDIM> ldomhi{AMREX_D_DECL(domhi[0],domhi[1],domhi[2])};
     GpuArray<int,AMREX_SPACEDIM> lbclo{AMREX_D_DECL(bclo[0],bclo[1],bclo[2])};
     GpuArray<int,AMREX_SPACEDIM> lbchi{AMREX_D_DECL(bchi[0],bchi[1],bchi[2])};
+    if (do_ps_hydro) {
+        // Under PS q_arr is the per-cell state store, not q, and the
+        // artificial viscosity is off (difmag forced to 0 below): divu = 0.
+        divu.setVal<RunOn::Device>(Real(0.0));
+    } else {
     ParallelFor(bxg2, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
         hydro_divu(i, j, k, q_arr, AMREX_D_DECL(dx0, dx1, dx2), divuarr, ldomlo, ldomhi, lbclo, lbchi);
     });
+    }
 
     // Adjust the fluxes with artificial viscosity and area-weight them.
     //
