@@ -467,9 +467,15 @@ PSAMR::init_stuff(amrex::Amr& papa,
     // use this after the hydro update to store the sum of the new-time
     // sources, so that we can compute the time derivative of the source
     // terms.
-    sources_for_hydro.define(
-      grids, dmap, NVAR, numGrow(), amrex::MFInfo(), Factory());
-    sources_for_hydro.setVal(0.0);
+    //  GPU review item F2: its only reader is hydro_srctoprim (Godunov,
+    //  do_mol=0), which the Pelanti-Shyue per-cell pass replaces in non-EB
+    //  builds, so there it is not allocated (nor filled, see
+    //  construct_hydro_source).
+    if (need_sources_for_hydro()) {
+        sources_for_hydro.define(
+          grids, dmap, NVAR, numGrow(), amrex::MFInfo(), Factory());
+        sources_for_hydro.setVal(0.0);
+    }
 
   if (do_reflux && level > 0) {
     flux_reg.define(

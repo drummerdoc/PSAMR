@@ -54,12 +54,14 @@ PSAMR::construct_hydro_source (const MultiFab& S,
 
     // Note that we must zero this here rather than once per advance because
     // the Saxpy below accumulates, and the MOL path calls this routine twice.
-    sources_for_hydro.setVal(0.0);
+    if (need_sources_for_hydro()) {   // GPU review item F2
+        sources_for_hydro.setVal(0.0);
 
-    for (int n = 0; n < src_list.size(); ++n) {
-        MultiFab::Saxpy(sources_for_hydro, 1.0, *old_sources[src_list[n]], 0, 0, NVAR, ng);
+        for (int n = 0; n < src_list.size(); ++n) {
+            MultiFab::Saxpy(sources_for_hydro, 1.0, *old_sources[src_list[n]], 0, 0, NVAR, ng);
+        }
+        sources_for_hydro.FillBoundary(geom.periodicity());
     }
-    sources_for_hydro.FillBoundary(geom.periodicity());
 
     int finest_level = parent->finestLevel();
 

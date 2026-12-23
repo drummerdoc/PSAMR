@@ -422,6 +422,16 @@ protected:
 
   // Source terms to the hydrodynamics solve.
   amrex::MultiFab sources_for_hydro;
+  // GPU review item F2: whether sources_for_hydro has a reader (Godunov's
+  // hydro_srctoprim, which the Pelanti-Shyue per-cell pass replaces in
+  // non-EB builds).
+  static bool need_sources_for_hydro () noexcept {
+#if defined(USE_PS_HYDRO) && !defined(AMREX_USE_EB)
+    return (do_mol == 0) && (ps_hydro == 0);
+#else
+    return true;
+#endif
+  }
 
   // Source term representing hydrodynamics update.
   amrex::MultiFab     hydro_source;
