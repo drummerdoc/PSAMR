@@ -26,6 +26,7 @@ const char* site_name(int s)
     case SITE_FLOORS:   return "the floors (PS_floors.H), the cell";
     case SITE_RELAX:    return "the relaxation (PS_relax.H), the cell";
     case SITE_CORRIDOR: return "the corridor projection (PS_corridor.H), the cell";
+    case SITE_FACE_STATE: return "the order-2 face states (ps_wp_face_states), the cell's state for its faces";
     default:            return "unscoped (an operator without a Scope; the cell is not known)";
     }
 }

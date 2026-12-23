@@ -160,31 +160,25 @@ ps_physical_flux(int idir, const Real U[NVAR], const PsCellState& s, Real F[NVAR
 //  reconstructed edge states of PS_recon.H and the face also stores, for
 //  the in-cell term of Pass 3, each side's phase-energy physical fluxes,
 //  mixture pressure, alpha_1 and normal velocity (wpf comps 6..15).
+//  ps_wp_face_core_s: the face from its two side states already built
+//  (sL = ps_cell_state(UL), sR = ps_cell_state(UR), or their stored
+//  rebuild, item B1).  ps_wp_face_core builds them and calls it.
 AMREX_GPU_DEVICE
 AMREX_FORCE_INLINE
 void
-ps_wp_face_core(int idir, int i, int j, int k,
-                const amrex::Real UL[NVAR], const amrex::Real UR[NVAR],
-                amrex::Array4<amrex::Real> const& flx,
-                amrex::Array4<amrex::Real> const& wpf,
-                amrex::Array4<amrex::Real> const& wv,
-                bool store_waves, bool recon_faces,
-                amrex::Box vbox,
-                const PsPres& l_pres) noexcept
+ps_wp_face_core_s(int idir, int i, int j, int k,
+                  const amrex::Real UL[NVAR], const amrex::Real UR[NVAR],
+                  const PsCellState& sL, const PsCellState& sR,
+                  amrex::Array4<amrex::Real> const& flx,
+                  amrex::Array4<amrex::Real> const& wpf,
+                  amrex::Array4<amrex::Real> const& wv,
+                  bool store_waves, bool recon_faces,
+                  amrex::Box vbox,
+                  const PsPres& l_pres) noexcept
 {
     using amrex::Real;
     const bool in_valid = vbox.contains(amrex::IntVect(AMREX_D_DECL(i,j,k)));
     Real FL[NVAR], FR[NVAR];
-#if !defined(AMREX_USE_GPU)
-    hem::hem_diag::set(i, j, k, "the face solve (ps_wp_face_core), a reconstructed edge state", idir, 0);   // for the no-root abort's message
-#endif
-    HEM_DEVFAIL_SCOPE(ps_dfs, i, j, k, hem::devfail::SITE_FACE, idir, 0);   // the device failure channel (follow-up 29)
-    const PsCellState sL = ps_cell_state(UL, l_pres);
-#if !defined(AMREX_USE_GPU)
-    hem::hem_diag::set(i, j, k, "the face solve (ps_wp_face_core), a reconstructed edge state", idir, 1);
-#endif
-    HEM_DEVFAIL_RESET(ps_dfs, i, j, k, hem::devfail::SITE_FACE, idir, 1);
-    const PsCellState sR = ps_cell_state(UR, l_pres);
     ps_physical_flux(idir, UL, sL, FL);
     ps_physical_flux(idir, UR, sR, FR);
     const Real PL = sL.P_mix, PR = sR.P_mix;
@@ -332,6 +326,31 @@ ps_wp_face_core(int idir, int i, int j, int k,
     }
 }
 
+AMREX_GPU_DEVICE
+AMREX_FORCE_INLINE
+void
+ps_wp_face_core(int idir, int i, int j, int k,
+                const amrex::Real UL[NVAR], const amrex::Real UR[NVAR],
+                amrex::Array4<amrex::Real> const& flx,
+                amrex::Array4<amrex::Real> const& wpf,
+                amrex::Array4<amrex::Real> const& wv,
+                bool store_waves, bool recon_faces,
+                amrex::Box vbox,
+                const PsPres& l_pres) noexcept
+{
+#if !defined(AMREX_USE_GPU)
+    hem::hem_diag::set(i, j, k, "the face solve (ps_wp_face_core), a reconstructed edge state", idir, 0);   // for the no-root abort's message
+#endif
+    HEM_DEVFAIL_SCOPE(ps_dfs, i, j, k, hem::devfail::SITE_FACE, idir, 0);   // the device failure channel (follow-up 29)
+    const PsCellState sL = ps_cell_state(UL, l_pres);
+#if !defined(AMREX_USE_GPU)
+    hem::hem_diag::set(i, j, k, "the face solve (ps_wp_face_core), a reconstructed edge state", idir, 1);
+#endif
+    HEM_DEVFAIL_RESET(ps_dfs, i, j, k, hem::devfail::SITE_FACE, idir, 1);
+    const PsCellState sR = ps_cell_state(UR, l_pres);
+    ps_wp_face_core_s(idir, i, j, k, UL, UR, sL, sR, flx, wpf, wv, store_waves, recon_faces, vbox, l_pres);
+}
+
 //  The conversions' boundary rule (ps_wp_mc_bdry): true where the cell
 //  index lies inside [lo, hi] in every direction, the cells whose
 //  conversion stencil stays inside the domain.  A file-scope function:
@@ -370,6 +389,59 @@ ps_wp_face(int idir, int i, int j, int k, int iL, int jL, int kL,
         UR[n] = ps_finite_or(src(i,  j,  k,  cR0 + n), Real(0.0));
     }
     ps_wp_face_core(idir, i, j, k, UL, UR, flx, wpf, wv, store_waves, recon_faces, vbox, l_pres);
+}
+
+//  Item B1 (GPU review, 23 Dec 2026): the order-2 faces read raw cell
+//  averages, so each cell's state is the same for all of its faces.
+//  ps_wp_face_states solves it once per cell over the cells the faces read
+//  and stores the EOS part (PsEosStore, PS_state.H); ps_wp_face_st rebuilds
+//  each side from its cell average plus the stored part, with no EOS query.
+//  U is read exactly as ps_wp_face reads it, so the states are the ones
+//  ps_wp_face builds.
+AMREX_GPU_DEVICE
+AMREX_FORCE_INLINE
+void
+ps_wp_face_states(int i, int j, int k,
+                  amrex::Array4<const amrex::Real> const& src,
+                  amrex::Array4<amrex::Real> const& est,
+                  const PsPres& l_pres) noexcept
+{
+    using amrex::Real;
+    Real U[NVAR];
+    for (int n = 0; n < NVAR; ++n) U[n] = ps_finite_or(src(i, j, k, n), Real(0.0));
+#if !defined(AMREX_USE_GPU)
+    hem::hem_diag::set(i, j, k, "the order-2 face states (ps_wp_face_states), the cell's state for its faces");   // for the no-root abort's message
+#endif
+    HEM_DEVFAIL_SCOPE(ps_dfs, i, j, k, hem::devfail::SITE_FACE_STATE);
+    ps_cell_eos_store(ps_cell_state(U, l_pres), est, i, j, k);
+}
+
+AMREX_GPU_DEVICE
+AMREX_FORCE_INLINE
+void
+ps_wp_face_st(int idir, int i, int j, int k, int iL, int jL, int kL,
+              amrex::Array4<const amrex::Real> const& src,
+              amrex::Array4<const amrex::Real> const& est,
+              amrex::Array4<amrex::Real> const& flx,
+              amrex::Array4<amrex::Real> const& wpf,
+              amrex::Array4<amrex::Real> const& wv,
+              bool store_waves, bool recon_faces,
+              amrex::Box vbox,
+              const PsPres& l_pres) noexcept
+{
+    using amrex::Real;
+    Real UL[NVAR], UR[NVAR];
+    for (int n = 0; n < NVAR; ++n) {
+        UL[n] = ps_finite_or(src(iL, jL, kL, n), Real(0.0));
+        UR[n] = ps_finite_or(src(i,  j,  k,  n), Real(0.0));
+    }
+    const PsCellState sL = ps_cell_state_stored(UL, l_pres, est, iL, jL, kL);
+    const PsCellState sR = ps_cell_state_stored(UR, l_pres, est, i, j, k);
+#if !defined(AMREX_USE_GPU)
+    hem::hem_diag::set(i, j, k, "the face solve (ps_wp_face_st), an order-2 face", idir, 0);   // for the refused-face fallback's own queries
+#endif
+    HEM_DEVFAIL_SCOPE(ps_dfs, i, j, k, hem::devfail::SITE_FACE, idir, 0);
+    ps_wp_face_core_s(idir, i, j, k, UL, UR, sL, sR, flx, wpf, wv, store_waves, recon_faces, vbox, l_pres);
 }
 
 // ---------------------------------------------------------------------
@@ -1482,21 +1554,49 @@ PS_umeth(const Box& bx,
                 }
             }
 #endif
+        } else if (!o4) {
+        //  Item B1: one state per cell, read by all of its faces.  The
+        //  cells the faces read lie in bx grown by 2 (the wave boxes grow
+        //  the face boxes by at most one).
+        const amrex::Box sbx = amrex::grow(bx, 2);
+        amrex::FArrayBox est_fab(sbx, PsEosStore::NCOMP, amrex::The_Async_Arena());
+        auto const& est_w = est_fab.array();
+        amrex::ParallelFor(sbx,
+        [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+            ps_wp_face_states(i, j, k, uin_arr, est_w, l_pres);
+        });
+        const amrex::Array4<const Real> est = est_fab.const_array();
+        amrex::ParallelFor(wxbx,
+        [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+            ps_wp_face_st(0, i, j, k, i-1, j, k, uin_arr, est, flx1, wp_fluct_x, wp_wave_x, store_w, o4, xfbx, l_pres);
+        });
+#if (AMREX_SPACEDIM >= 2)
+        amrex::ParallelFor(wybx,
+        [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+            ps_wp_face_st(1, i, j, k, i, j-1, k, uin_arr, est, flx2, wp_fluct_y, wp_wave_y, store_w, o4, yfbx, l_pres);
+        });
+#endif
+#if (AMREX_SPACEDIM == 3)
+        amrex::ParallelFor(wzbx,
+        [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+            ps_wp_face_st(2, i, j, k, i, j, k-1, uin_arr, est, flx3, wp_fluct_z, wp_wave_z, store_w, o4, zfbx, l_pres);
+        });
+#endif
         } else {
-        const amrex::Array4<const Real> src_x = o4 ? amrex::Array4<const Real>(rq_x) : uin_arr;
+        const amrex::Array4<const Real> src_x = amrex::Array4<const Real>(rq_x);
         amrex::ParallelFor(wxbx,
         [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
             ps_wp_face(0, i, j, k, i-1, j, k, src_x, cL0, 0, flx1, wp_fluct_x, wp_wave_x, store_w, o4, xfbx, l_pres);
         });
 #if (AMREX_SPACEDIM >= 2)
-        const amrex::Array4<const Real> src_y = o4 ? amrex::Array4<const Real>(rq_y) : uin_arr;
+        const amrex::Array4<const Real> src_y = amrex::Array4<const Real>(rq_y);
         amrex::ParallelFor(wybx,
         [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
             ps_wp_face(1, i, j, k, i, j-1, k, src_y, cL0, 0, flx2, wp_fluct_y, wp_wave_y, store_w, o4, yfbx, l_pres);
         });
 #endif
 #if (AMREX_SPACEDIM == 3)
-        const amrex::Array4<const Real> src_z = o4 ? amrex::Array4<const Real>(rq_z) : uin_arr;
+        const amrex::Array4<const Real> src_z = amrex::Array4<const Real>(rq_z);
         amrex::ParallelFor(wzbx,
         [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
             ps_wp_face(2, i, j, k, i, j, k-1, src_z, cL0, 0, flx3, wp_fluct_z, wp_wave_z, store_w, o4, zfbx, l_pres);

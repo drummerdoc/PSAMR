@@ -153,15 +153,15 @@ ps_cell_prims(const amrex::Real U[NVAR], const PsPres& pr, PsCellState& s) noexc
     s.e2   = q2.exists ? q2.e   : s.e_mix;
 }
 
+//  ps_cell_eos: the part of ps_cell_state that queries the EOS, on a state
+//  whose ps_cell_prims fields are set: the host and minority phase
+//  pressures and sound speeds, the flags, and P_mix.
 AMREX_GPU_HOST_DEVICE
 AMREX_FORCE_INLINE
-PsCellState
-ps_cell_state(const amrex::Real U[NVAR], const PsPres& pr) noexcept
+void
+ps_cell_eos(PsCellState& s, const PsPres& pr) noexcept
 {
     using amrex::Real;
-    PsCellState s;
-    ps_cell_prims(U, pr, s);
-
     Real Y[NUM_SPECIES];
     ps_pure_species(Y);
 
@@ -231,6 +231,69 @@ ps_cell_state(const amrex::Real U[NVAR], const PsPres& pr) noexcept
             s.p1_substituted = ps_guard::sanitize_phase_pressure(s.P1, s.P2);
         } else { s.P1 = s.P2; }
     }
+    s.P_mix = s.alpha1 * s.P1 + s.alpha2 * s.P2;
+}
+
+AMREX_GPU_HOST_DEVICE
+AMREX_FORCE_INLINE
+PsCellState
+ps_cell_state(const amrex::Real U[NVAR], const PsPres& pr) noexcept
+{
+    PsCellState s;
+    ps_cell_prims(U, pr, s);
+    ps_cell_eos(s, pr);
+    return s;
+}
+
+//  The stored EOS part of a cell state (GPU review item B1, 23 Dec 2026):
+//  what ps_cell_eos computes, kept per cell so the order-2 faces rebuild a
+//  side's state from its cell average (ps_cell_prims, no EOS query) plus
+//  these, instead of solving the same cell once per face.  The rebuilt
+//  state is the one ps_cell_state returns: host_is_1 and P_mix are the
+//  same expressions of the same values.
+namespace PsEosStore {
+    enum { P1 = 0, P2, HOST_C, MINORITY_C, FLAGS, NCOMP };
+}
+
+AMREX_GPU_HOST_DEVICE
+AMREX_FORCE_INLINE
+void
+ps_cell_eos_store(const PsCellState& s, amrex::Array4<amrex::Real> const& a,
+                  int i, int j, int k) noexcept
+{
+    using amrex::Real;
+    a(i,j,k, PsEosStore::P1)         = s.P1;
+    a(i,j,k, PsEosStore::P2)         = s.P2;
+    a(i,j,k, PsEosStore::HOST_C)     = s.host_c;
+    a(i,j,k, PsEosStore::MINORITY_C) = (s.host_is_1 ? s.queried2 : s.queried1) ? s.minority_c : Real(0.0);
+    const int f = (s.queried1 ? 1 : 0) | (s.queried2 ? 2 : 0) | (s.host_floored ? 4 : 0)
+                | (s.host_no_root ? 8 : 0) | (s.minority_no_root ? 16 : 0)
+                | (s.p1_substituted ? 32 : 0) | (s.p2_substituted ? 64 : 0);
+    a(i,j,k, PsEosStore::FLAGS) = Real(f);
+}
+
+AMREX_GPU_HOST_DEVICE
+AMREX_FORCE_INLINE
+PsCellState
+ps_cell_state_stored(const amrex::Real U[NVAR], const PsPres& pr,
+                     amrex::Array4<const amrex::Real> const& a,
+                     int i, int j, int k) noexcept
+{
+    PsCellState s;
+    ps_cell_prims(U, pr, s);
+    s.host_is_1  = (s.alpha1 >= s.alpha2);
+    s.P1         = a(i,j,k, PsEosStore::P1);
+    s.P2         = a(i,j,k, PsEosStore::P2);
+    s.host_c     = a(i,j,k, PsEosStore::HOST_C);
+    s.minority_c = a(i,j,k, PsEosStore::MINORITY_C);
+    const int f  = int(a(i,j,k, PsEosStore::FLAGS));
+    s.queried1         = (f & 1)  != 0;
+    s.queried2         = (f & 2)  != 0;
+    s.host_floored     = (f & 4)  != 0;
+    s.host_no_root     = (f & 8)  != 0;
+    s.minority_no_root = (f & 16) != 0;
+    s.p1_substituted   = (f & 32) != 0;
+    s.p2_substituted   = (f & 64) != 0;
     s.P_mix = s.alpha1 * s.P1 + s.alpha2 * s.P2;
     return s;
 }

@@ -51,7 +51,8 @@ enum Site : int {
     SITE_FLOORS    = 3,   // PS_floors.H, the cell
     SITE_RELAX     = 4,   // PS_relax.H, the cell
     SITE_CORRIDOR  = 5,   // PS_corridor.H, the cell
-    SITE_N         = 6
+    SITE_FACE_STATE = 6,  // the order-2 face states, solved once per cell (GPU review item B1)
+    SITE_N         = 7
 };
 
 enum Cause : int {
