@@ -443,10 +443,24 @@ PSAMR::init_stuff(amrex::Amr& papa,
 
     Sborder.define(grids, dmap, NVAR, numGrow(), amrex::MFInfo(), Factory());
 
+#ifdef AMREX_USE_EB
     hydro_source.define(grids, dmap, NVAR, numGrow(), amrex::MFInfo(), Factory());
     if (do_mol) {
         new_hydro_source.define(grids, dmap, NVAR, numGrow(), amrex::MFInfo(), Factory());
     }
+#else
+    //  GPU review item F1.  Without EB the hydro update is written on valid
+    //  cells only (hydro_consup and PS_umeth's deposit run over the tile
+    //  box) and read only by Saxpy with 0 ghosts, so the update arrays carry
+    //  no ghosts.  The rk_order=3 path uses its own stage arrays (rk_k3,
+    //  rk_k4) and never reads these two, so they are not allocated there.
+    if (!(do_mol && rk_order == 3)) {
+        hydro_source.define(grids, dmap, NVAR, 0, amrex::MFInfo(), Factory());
+        if (do_mol) {
+            new_hydro_source.define(grids, dmap, NVAR, 0, amrex::MFInfo(), Factory());
+        }
+    }
+#endif
 
     // This array holds the sum of all source terms that affect the
     // hydrodynamics. If we are doing the source term predictor, we'll also
