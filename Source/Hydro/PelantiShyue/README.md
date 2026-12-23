@@ -5,6 +5,7 @@ Compiled only when the Exec `GNUmakefile` sets `USE_PS_HYDRO = TRUE` (adds `-DUS
 | File | Purpose |
 |---|---|
 | `PS_umeth.H` / `PS_umeth.cpp` | Entry point dispatched from `Hydro_umdrv.cpp` under `PSAMR.ps_hydro=1`: the wp interior (fluctuations, limited second-order corrections with the contact-wave taper, transverse option), recovered fluxes for the conserved slots and per-cell deposits for α, UE1, UE2. |
+| `PS_recon.H` | The order-4 edge states (`PSAMR.ps_wp_order=4`): per cell and direction, WENO5-Z (or PPM) from the five averages i-2..i+2 on the primitive set (α₁, ρ₁, ρ₂, e₁, e₂, u), in deviation form about the cell's average, converted back to the conserved array; the edge-domain test and the raw-average fall-back (`recon_fallback`, `recon_edge_dom`). |
 | `PS_hllc.H` | Face state, wave speeds, the relaxed-α star state and the fluctuation decomposition; refusal causes and the face audit. |
 | `PS_wavespeed.H` | The one mixture wave speed (Wallis frozen form) used by faces and by the CFL step. |
 | `PS_ctoprim.H` | Extended conservative-to-primitive conversion, mixture pressure $P=\alpha_1P_1+\alpha_2P_2$. |
@@ -14,8 +15,10 @@ Compiled only when the Exec `GNUmakefile` sets `USE_PS_HYDRO = TRUE` (adds `-DUS
 | `PS_relax.H` | Relaxation dispatch (`PSAMR.ps_relax_mode`, default 5 = coupled X3), the EOS callback `ps_make_psamr_eos_api`, relax-gate hysteresis, sweep reports. |
 | `PS_classes.H` | The reaction step's cell classes (RELAX, FLASH, MT), the per-box class pass, the order-preserving scan into compact cell lists and the launches over them (`PSAMR.ps_class_compact`; FUTURE_WORK §12). |
 | `PS_floors.H` | `ps_apply_floor` (`ps_pres_floor` / `ps_temp_floor`), the URHO and UE1+UE2 identity resyncs. |
+| `PS_floor_table.H` | The floor's pre-test table (`PSAMR.ps_floor_pretest`, `docs/PLAN_hygiene.md` item 2): a phase whose (ρ_k, e_k) provably sits above both floors skips the two EOS evaluations. |
 | `PS_folds.H` | Grid drivers of the phase folds (vanish, vacuum, corridor and energy reaps, T-floor) with the `[PS-FOLD]` audit. |
 | `PS_diag.H` | Shared diagnostic dial (`PSAMR.ps_diag_alpha`). |
+| `PS_cell_trace.H` | Test instruments: the one-cell trace (`ps_trace_cell`, `ps_trace_level`, the line and precision dials), the stage dump (`ps_stage_dump`), and the two hooks that write to the state, `ps_inject_*` and `ps_noise_*` (host builds only; never in production). |
 | `PS_sources.H` | Post-hydro source driver: flash nucleation, split mass transfer (non-default modes), mechanical re-projection. |
 | `hem_pelanti_shyue.H` | Umbrella over the AMReX-free `hem` kernel library (include this one). |
 | `hem_eos_api.H` | `V6`, `PsPhase`, the `PsPhaseAPI` EOS contract, the fold mechanics, dial accessors, `ps_state_from_cons`. |
