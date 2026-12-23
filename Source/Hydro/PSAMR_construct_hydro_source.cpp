@@ -143,7 +143,14 @@ PSAMR::construct_hydro_source (const MultiFab& S,
             FArrayBox qaux(qabx, NQAUX, amrex::The_Async_Arena());
             FArrayBox src_q(qabx, QVAR, amrex::The_Async_Arena());
 #ifdef USE_PS_HYDRO
-            const Box& estbx = l_ps_pass ? qbx : Box::TheUnitBox();
+            //  Item C1 (Marc, 23 Dec 2026): at order 4 the pass runs over the
+            //  valid box only, the cells the in-cell term reads; its edge
+            //  states have their own failure check in the face solve.  At
+            //  orders 1 and 2 the faces read the store out to bx grown by 2,
+            //  and the pass keeps the grown box qbx.
+            static const bool l_ps_o4 = (ps_dial_int("ps_wp_order", 2) == 4);
+            const Box& passbx = l_ps_o4 ? bx : qbx;
+            const Box& estbx = l_ps_pass ? passbx : Box::TheUnitBox();
             FArrayBox ps_est(estbx, PsEosStore::NCOMP, amrex::The_Async_Arena());
             auto const& ps_est_w = ps_est.array();
 #endif
@@ -196,7 +203,7 @@ PSAMR::construct_hydro_source (const MultiFab& S,
 #endif
 #ifdef USE_PS_HYDRO
             if (l_ps_pass) {
-                ParallelFor(qbx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+                ParallelFor(passbx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
                     ps_cell_state_pass(i, j, k, sarr, ps_est_w, l_pres);
                 });
             } else
