@@ -66,16 +66,17 @@ struct PsCellState {
     bool        host_floored;     // the host's P was below P_FLOOR_PA and floored
     bool        host_no_root;     // PSAMR.ps_host_eos_safe: the host phase had no
                                    // EOS root at all (host_floored is also set)
-    amrex::Real host_c;           // PSAMR.ps_host_eos_safe: the host phase's sound
-                                   // speed from the same try that set P1/P2, so a
+    amrex::Real host_c;           // the host phase's sound speed from the same solve
+                                   // that set P1/P2 (REY2PCs_* at the default; the
+                                   // try under PSAMR.ps_host_eos_safe), so a
                                    // consumer (face_from_state, PS_hllc.H) never
                                    // re-queries the host branch at this (rho,e) --
                                    // a second, independent solve of the same no-root
                                    // state is exactly what aborted (follow-up 28).
-                                   // C_MIN on host_no_root; unset (never read) when
-                                   // the dial is off.
-    amrex::Real minority_c;       // PSAMR.ps_host_eos_safe: the minority phase's
-                                   // sound speed from the same try ps_regime_reach
+                                   // C_MIN on host_no_root.
+    amrex::Real minority_c;       // the minority phase's sound speed from the solve
+                                   // that set its P (REY2PCs_* at the default).
+                                   // Under PSAMR.ps_host_eos_safe: from the same try ps_regime_reach
                                    // (PS_promote.H) already used to confirm it
                                    // Independent, so a consumer never re-queries it
                                    // either -- the reachability probe and the
@@ -194,7 +195,7 @@ ps_cell_state(const amrex::Real U[NVAR], const PsPres& pr) noexcept
             s.host_no_root = !EOS::REY2PTSc_phase_try(s.rho1, s.e1, Y, hem::Phase3::Liquid, s.P1, Th, Sh, s.host_c);
             if (s.host_no_root) s.host_c = ps_const::C_MIN;
         } else {
-            EOS::REY2P_liquid(s.rho1, s.e1, Y, s.P1);
+            EOS::REY2PCs_liquid(s.rho1, s.e1, Y, s.P1, s.host_c);   // P and c from one solve
         }
         // phase_pressure_ok ignores its second argument; 0 asks only
         // "is this above P_FLOOR_PA?" without restating the constant.
@@ -216,7 +217,7 @@ ps_cell_state(const amrex::Real U[NVAR], const PsPres& pr) noexcept
                     s.P2 = s.P1; s.minority_c = ps_const::C_MIN; s.minority_no_root = true;
                 }
             } else {
-                EOS::REY2P_vapor(s.rho2, s.e2, Y, s.P2);
+                EOS::REY2PCs_vapor(s.rho2, s.e2, Y, s.P2, s.minority_c);   // P and c from one solve
             }
             s.p2_substituted = ps_guard::sanitize_phase_pressure(s.P2, s.P1);
         } else { s.P2 = s.P1; }
@@ -227,7 +228,7 @@ ps_cell_state(const amrex::Real U[NVAR], const PsPres& pr) noexcept
             s.host_no_root = !EOS::REY2PTSc_phase_try(s.rho2, s.e2, Y, hem::Phase3::Vapor, s.P2, Th, Sh, s.host_c);
             if (s.host_no_root) s.host_c = ps_const::C_MIN;
         } else {
-            EOS::REY2P_vapor(s.rho2, s.e2, Y, s.P2);
+            EOS::REY2PCs_vapor(s.rho2, s.e2, Y, s.P2, s.host_c);   // P and c from one solve
         }
         s.host_floored = s.host_no_root || !ps_guard::phase_pressure_ok(s.P2, Real(0.0));
         s.P2 = s.host_no_root ? Real(ps_guard::P_FLOOR_PA)
@@ -241,7 +242,7 @@ ps_cell_state(const amrex::Real U[NVAR], const PsPres& pr) noexcept
                     s.P1 = s.P2; s.minority_c = ps_const::C_MIN; s.minority_no_root = true;
                 }
             } else {
-                EOS::REY2P_liquid(s.rho1, s.e1, Y, s.P1);
+                EOS::REY2PCs_liquid(s.rho1, s.e1, Y, s.P1, s.minority_c);   // P and c from one solve
             }
             s.p1_substituted = ps_guard::sanitize_phase_pressure(s.P1, s.P2);
         } else { s.P1 = s.P2; }
@@ -254,10 +255,12 @@ ps_cell_state(const amrex::Real U[NVAR], const PsPres& pr) noexcept
 //  phases ps_cell_state queried, by the same dispatch (follow-up 32: the
 //  one copy of what face_from_state and ps_phase_speeds_from_state each
 //  wrote out).  A phase the core did not query takes the host's c, as it
-//  takes the host's P.  Under PSAMR.ps_host_eos_safe the c of each queried
-//  phase comes out of the try that set its P (host_c, minority_c); at 0 it
-//  is the branch's REY2Cs entry at the same (rho_k, e_k).  Both c_k are
-//  floored to C_MIN on a non-finite or non-positive return.
+//  takes the host's P.  The c of each queried phase is the one ps_cell_state
+//  stored from the solve that set its P (host_c, minority_c): REY2PCs_* at
+//  the default, the tries under PSAMR.ps_host_eos_safe.  Until the GPU
+//  review's item A1 (23 Dec 2026) the default re-solved the same (rho_k,
+//  e_k) through REY2Cs_* here, the same value from a second solve.  Both
+//  c_k are floored to C_MIN on a non-finite or non-positive return.
 AMREX_GPU_HOST_DEVICE
 AMREX_FORCE_INLINE
 void
@@ -265,22 +268,16 @@ ps_cell_speeds(const PsCellState& s, const PsPres& pr,
                amrex::Real& c1, amrex::Real& c2) noexcept
 {
     using amrex::Real;
-    Real Y[NUM_SPECIES];
-    ps_pure_species(Y);
+    amrex::ignore_unused(pr);
+    // Each queried phase's c was stored by ps_cell_state from the solve
+    // that set its P (REY2PCs_* at the default, the tries under
+    // PSAMR.ps_host_eos_safe), so no phase is solved a second time here.
     if (s.host_is_1) {
-        if (pr.host_eos_safe) { c1 = s.host_c; }
-        else                  { EOS::REY2Cs_liquid(s.rho1, s.e1, Y, c1); }
-        if (s.queried2) {
-            if (pr.host_eos_safe) { c2 = s.minority_c; }
-            else                  { EOS::REY2Cs_vapor(s.rho2, s.e2, Y, c2); }
-        } else { c2 = c1; }
+        c1 = s.host_c;
+        c2 = s.queried2 ? s.minority_c : c1;
     } else {
-        if (pr.host_eos_safe) { c2 = s.host_c; }
-        else                  { EOS::REY2Cs_vapor(s.rho2, s.e2, Y, c2); }
-        if (s.queried1) {
-            if (pr.host_eos_safe) { c1 = s.minority_c; }
-            else                  { EOS::REY2Cs_liquid(s.rho1, s.e1, Y, c1); }
-        } else { c1 = c2; }
+        c2 = s.host_c;
+        c1 = s.queried1 ? s.minority_c : c2;
     }
     if (!std::isfinite(c1) || c1 <= Real(0.0)) c1 = ps_const::C_MIN;
     if (!std::isfinite(c2) || c2 <= Real(0.0)) c2 = ps_const::C_MIN;
