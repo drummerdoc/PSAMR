@@ -201,7 +201,16 @@ inline void  ps_flash_refuse_reset()      { ps_counters().reset_flash_refuse(); 
 // Returns true when mass moved; every refusal is counted by cause.
 // alpha_seed_target has no default: every caller passes the presence
 // design's alpha_birth explicitly (single-sourced, PS_presence.H).
-AMREX_GPU_HOST_DEVICE
+//  GPU builds compile it as one out-of-line device function (GPU review
+//  item I): inlined into each of its three launch variants (PS_sources.H) it
+//  took ptxas about 1000 s and 53-62 GB of memory per variant.  The build
+//  option PS_FLASH_INLINE=TRUE (Exec/Make.PSAMR) restores the inlined form.
+#if (defined(AMREX_USE_CUDA) || defined(AMREX_USE_HIP)) && !defined(PSAMR_FLASH_INLINE)
+#define PS_FLASH_NOINLINE __noinline__
+#else
+#define PS_FLASH_NOINLINE
+#endif
+AMREX_GPU_HOST_DEVICE PS_FLASH_NOINLINE
 inline bool ps_flash_source_cell(V6& U, const PsPhaseAPI& eos,
                                   double dt, double tau_flash,
                                   double alpha_seed_target,

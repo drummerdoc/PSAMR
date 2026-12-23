@@ -16,6 +16,15 @@ ifeq ($(USE_MOVING_EB), TRUE)
   DEFINES += -DPSAMR_USE_MOVING_EB
 endif
 
+# GPU builds: the flash nucleator hem::ps_flash_source_cell is compiled as one
+# out-of-line device function (GPU review item I, 23 Dec 2026).  Inlined, each
+# of its three launch variants in PS_sources.H took ptxas about 1000 s and
+# 53-62 GB of memory.  PS_FLASH_INLINE=TRUE restores the inlined form (see
+# docs/RUNNING.md, "GPU builds").  No effect on CPU builds.
+ifeq ($(PS_FLASH_INLINE), TRUE)
+  DEFINES += -DPSAMR_FLASH_INLINE
+endif
+
 # Pelanti-Shyue six-equation hydro module (co2-eos-cfd Phase 4).
 # Off by default; per-case opt-in via USE_PS_HYDRO := TRUE in the
 # Exec GNUmakefile.  When set, the conservative state grows by 5
