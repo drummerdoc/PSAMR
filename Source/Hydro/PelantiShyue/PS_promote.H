@@ -45,16 +45,23 @@
 //  Independent.  rho, e are the values the site is
 //  about to hand the branch-locked EOS, so the test is exactly the query
 //  that would fire.
+//  ps_regime_reach_pc: the same test, also returning the pressure P and
+//  sound speed c of the solve that confirmed the root (set only when the
+//  result is Independent), so a caller that needs them does not solve the
+//  same (rho, e) again (GPU review item A2, 23 Dec 2026).  REY2PTSc_phase_try
+//  is REY2PTS_phase_try with c read from the same State: the same solve on
+//  every backend.
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
-PsRegime ps_regime_reach(PsRegime rg, amrex::Real rho, amrex::Real e,
-                         bool want_liquid, const PsPres& pr) noexcept
+PsRegime ps_regime_reach_pc(PsRegime rg, amrex::Real rho, amrex::Real e,
+                            bool want_liquid, const PsPres& pr,
+                            amrex::Real& Pq, amrex::Real& cq) noexcept
 {
     if (rg != PsRegime::Independent) return rg;
     amrex::Real Yq[NUM_SPECIES]; ps_pure_species(Yq);
-    amrex::Real Pq, Tq, Sq;
+    amrex::Real Tq, Sq;
     const hem::Phase3 br = want_liquid ? hem::Phase3::Liquid
                                        : hem::Phase3::Vapor;
-    if (EOS::REY2PTS_phase_try(rho, e, Yq, br, Pq, Tq, Sq)) {
+    if (EOS::REY2PTSc_phase_try(rho, e, Yq, br, Pq, Tq, Sq, cq)) {
         //  Counted, not acted on (follow-up 19): an Independent liquid whose
         //  root lies above T_c.  Demoting it was built and refuted the same
         //  day: the production tube is supercritical CO2 at 320 K in the
@@ -81,6 +88,14 @@ PsRegime ps_regime_reach(PsRegime rg, amrex::Real rho, amrex::Real e,
     ++ps_counters().promote_refuse;
 #endif
     return PsRegime::Corridor;
+}
+
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+PsRegime ps_regime_reach(PsRegime rg, amrex::Real rho, amrex::Real e,
+                         bool want_liquid, const PsPres& pr) noexcept
+{
+    amrex::Real Pq, cq;
+    return ps_regime_reach_pc(rg, rho, e, want_liquid, pr, Pq, cq);
 }
 
 #endif  // USE_PS_HYDRO

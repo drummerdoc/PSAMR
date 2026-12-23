@@ -202,23 +202,14 @@ ps_cell_state(const amrex::Real U[NVAR], const PsPres& pr) noexcept
         s.host_floored = s.host_no_root || !ps_guard::phase_pressure_ok(s.P1, Real(0.0));
         s.P1 = s.host_no_root ? Real(ps_guard::P_FLOOR_PA)
                                : ps_guard::sanitize_stock_pressure(s.P1);   // host: floor only
+        // The minority phase's P and c come out of the reachability test's
+        // own solve (ps_regime_reach_pc, item A2): the same values a second
+        // solve of this (rho,e) gave before, at both settings of
+        // PSAMR.ps_host_eos_safe, so it cannot fail where the test passed.
         s.queried2 = s.exists2
-                  && ps_regime_reach(s.rg2, s.rho2, s.e2, /*liquid=*/false, pr) == PsRegime::Independent;
+                  && ps_regime_reach_pc(s.rg2, s.rho2, s.e2, /*liquid=*/false, pr,
+                                        s.P2, s.minority_c) == PsRegime::Independent;
         if (s.queried2) {
-            if (pr.host_eos_safe) {
-                // ps_regime_reach just confirmed Independent on this same
-                // (rho,e) with the try-family solver (REY2PTS_phase_try);
-                // REY2PTSc_phase_try is that same family (identical solve on
-                // the analytic backend), so this cannot fail where the gate
-                // just passed it, unlike the REY2P_vapor/REY2Cs_vapor pair
-                // it replaces.
-                Real T2, S2;
-                if (!EOS::REY2PTSc_phase_try(s.rho2, s.e2, Y, hem::Phase3::Vapor, s.P2, T2, S2, s.minority_c)) {
-                    s.P2 = s.P1; s.minority_c = ps_const::C_MIN; s.minority_no_root = true;
-                }
-            } else {
-                EOS::REY2PCs_vapor(s.rho2, s.e2, Y, s.P2, s.minority_c);   // P and c from one solve
-            }
             s.p2_substituted = ps_guard::sanitize_phase_pressure(s.P2, s.P1);
         } else { s.P2 = s.P1; }
     } else {
@@ -234,16 +225,9 @@ ps_cell_state(const amrex::Real U[NVAR], const PsPres& pr) noexcept
         s.P2 = s.host_no_root ? Real(ps_guard::P_FLOOR_PA)
                                : ps_guard::sanitize_stock_pressure(s.P2);
         s.queried1 = s.exists1
-                  && ps_regime_reach(s.rg1, s.rho1, s.e1, /*liquid=*/true, pr) == PsRegime::Independent;
+                  && ps_regime_reach_pc(s.rg1, s.rho1, s.e1, /*liquid=*/true, pr,
+                                        s.P1, s.minority_c) == PsRegime::Independent;
         if (s.queried1) {
-            if (pr.host_eos_safe) {
-                Real T1, S1;
-                if (!EOS::REY2PTSc_phase_try(s.rho1, s.e1, Y, hem::Phase3::Liquid, s.P1, T1, S1, s.minority_c)) {
-                    s.P1 = s.P2; s.minority_c = ps_const::C_MIN; s.minority_no_root = true;
-                }
-            } else {
-                EOS::REY2PCs_liquid(s.rho1, s.e1, Y, s.P1, s.minority_c);   // P and c from one solve
-            }
             s.p1_substituted = ps_guard::sanitize_phase_pressure(s.P1, s.P2);
         } else { s.P1 = s.P2; }
     }
