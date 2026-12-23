@@ -75,17 +75,20 @@ struct Face {
 //  a phase the core did not query, and the host's rho, e, E for an
 //  Absent phase (placeholders multiplied by m_k = 0 downstream).
 //  valid = rho_mix and c_frozen finite and positive.  docs §2.1.
+//  face_from_cell_state builds the Face from a cell state already made by
+//  ps_cell_state, so a caller that holds one (ps_wp_face_core) does not
+//  solve the same state again (GPU review item A3, 23 Dec 2026);
+//  face_from_state is the form from the conserved array.
 // -------------------------------------------------------------------
 AMREX_GPU_HOST_DEVICE
 AMREX_FORCE_INLINE
-Face face_from_state(int idir, const amrex::Real U[NVAR],
-                     const PsPres& pr) noexcept
+Face face_from_cell_state(int idir, const PsCellState& s,
+                          const PsPres& pr) noexcept
 {
     using amrex::Real;
     Face f;
     f.valid = false;
 
-    const PsCellState s = ps_cell_state(U, pr);
     f.alpha_1 = s.alpha1;
     f.alpha_2 = s.alpha2;
     f.m_1     = s.m1;
@@ -139,6 +142,14 @@ Face face_from_state(int idir, const amrex::Real U[NVAR],
     f.valid = std::isfinite(f.rho_mix) && f.rho_mix > Real(0.0)
            && std::isfinite(f.c_frozen) && f.c_frozen > Real(0.0);
     return f;
+}
+
+AMREX_GPU_HOST_DEVICE
+AMREX_FORCE_INLINE
+Face face_from_state(int idir, const amrex::Real U[NVAR],
+                     const PsPres& pr) noexcept
+{
+    return face_from_cell_state(idir, ps_cell_state(U, pr), pr);
 }
 
 
@@ -443,6 +454,7 @@ struct Fluctuations {
 AMREX_GPU_HOST_DEVICE
 AMREX_FORCE_INLINE
 bool fluctuations(int idir, const amrex::Real UL[NVAR], const amrex::Real UR[NVAR],
+                  const PsCellState& sL, const PsCellState& sR,
                   Fluctuations& f, const PsPres& pr,
                   int fi = -9999, int fj = -9999, int fk = -9999) noexcept
 {
@@ -464,8 +476,10 @@ bool fluctuations(int idir, const amrex::Real UL[NVAR], const amrex::Real UR[NVA
 #define PS_W0_FL_SIDE(s_) ((void)0)
 #endif
 
-    const Face fL = face_from_state(idir, UL, pr);
-    const Face fR = face_from_state(idir, UR, pr);
+    // sL, sR are ps_cell_state(UL), ps_cell_state(UR), built once by the
+    // caller (item A3).
+    const Face fL = face_from_cell_state(idir, sL, pr);
+    const Face fR = face_from_cell_state(idir, sR, pr);
     if (!fL.valid || !fR.valid) { PS_W0_FL_FAIL(PS_FL_FACE); return false; }
     const WaveSpeeds w = wave_speeds(fL, fR);
     if (!w.valid) { PS_W0_FL_FAIL(w.cause); return false; }

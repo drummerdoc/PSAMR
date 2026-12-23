@@ -190,7 +190,7 @@ ps_wp_face_core(int idir, int i, int j, int k,
     const Real PL = sL.P_mix, PR = sR.P_mix;
 
     PS_HLLC::Fluctuations flu;
-    const bool ok = PS_HLLC::fluctuations(idir, UL, UR, flu, l_pres,
+    const bool ok = PS_HLLC::fluctuations(idir, UL, UR, sL, sR, flu, l_pres,
                                           i, j, k);
 
     Real Am[NVAR], Ap[NVAR], flx_loc[NVAR];
