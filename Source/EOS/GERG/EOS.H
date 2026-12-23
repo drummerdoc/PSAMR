@@ -33,6 +33,7 @@
 #include <AMReX_Utility.H>
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
+#include <limits>
 
 #include "PhysicsConstants.H"
 
@@ -119,6 +120,17 @@ namespace EOS {
   amrex::Real rho_min()   { return amrex::Real(gerg::RHO_MIN); }   // 1e-6 kg/m3
   AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
   bool        has_density_pole() { return false; }
+
+  //  The density domain the solves accept, [rho_min, rho_max (1 + 4 eps)],
+  //  with the same four units of round-off as the PR backend (follow-up
+  //  16e).  Used by the corridor audit's refusal reason (PS_corridor.H);
+  //  the GERG tries below do not test it.
+  AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+  bool rho_in_domain(amrex::Real R)
+  {
+      constexpr amrex::Real four_eps = amrex::Real(4.0) * std::numeric_limits<amrex::Real>::epsilon();
+      return R >= rho_min() && R <= rho_max() * (amrex::Real(1.0) + four_eps);
+  }
   AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
   amrex::Real P_triple() { return amrex::Real(gerg::P_trip); }
   AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
@@ -538,6 +550,23 @@ namespace EOS {
   AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
   void REY2T(amrex::Real R, amrex::Real E, amrex::Real*, amrex::Real& T)
   { T = co2_state_from_rho_e_cached(R, E, gdiag::S_REY2T).T; }
+
+  //  Non-aborting twin of REY2T (the PR backend's REY2T_try, follow-up 28):
+  //  the energy bracket of the auto solve at [T_trip, T_max] is tested
+  //  first, so the production query never reaches g_noroot.  On a no-root
+  //  verdict T is the nearer bracket-end temperature and false is returned.
+  AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+  bool REY2T_try(amrex::Real R, amrex::Real E, amrex::Real*, amrex::Real& T)
+  {
+      const double e_lo = gerg::state_TR_auto(gerg::T_trip, double(R)).e;
+      const double e_hi = gerg::state_TR_auto(gerg::T_max,  double(R)).e;
+      if (!(double(E) > e_lo && double(E) < e_hi)) {
+          T = amrex::Real(double(E) <= e_lo ? gerg::T_trip : gerg::T_max);
+          return false;
+      }
+      T = co2_state_from_rho_e_cached(R, E, gdiag::S_REY2T).T;
+      return true;
+  }
 
   AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
   void REY2P(amrex::Real R, amrex::Real E, amrex::Real*, amrex::Real& P)
