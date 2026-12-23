@@ -76,6 +76,72 @@ PSAMR::read_params()
 
 #include "PSAMR_queries.H"
 
+  // ---------------------------------------------------------------------
+  //  PSAMR.ps_wp_order = 4 alone selects the validated order-4 set
+  //  (Marc, 23 December 2026; docs/GUIDE_order4.pdf): the defaults of
+  //  do_mol, rk_order, cf_interp and ps_wp_mass_pos become 1, 3,
+  //  quartic_limited and 1.  A key set in the inputs keeps its value,
+  //  except do_mol (below).  The
+  //  defaults that already follow ps_wp_order and rk_order (ps_x3f_order,
+  //  ps_rk_project, ps_strang) then follow as before.  The resolved values
+  //  are added to the table, so job_info records them and the ps_dial_int
+  //  reads of the same keys (PS_umeth.cpp) see them.  Host-side parsing
+  //  only; no kernel changes.
+  {
+    int wpo = 2;
+    pp.query("ps_wp_order", wpo);
+    if (wpo == 4) {
+      // Order 4 has no single-step path (PS_umeth.cpp aborts under
+      // do_mol=0), and most decks set do_mol = 0 explicitly, so do_mol is
+      // set to 1 whatever the deck says; no run that could run changes.
+      if (do_mol != 1) {
+        if (pp.contains("do_mol")) {
+          amrex::Print() << "PSAMR.ps_wp_order=4: PSAMR.do_mol set to 1 "
+                            "(the inputs set " << do_mol << "; order 4 runs "
+                            "only on the method-of-lines path)\n";
+        }
+        do_mol = 1;
+        pp.add("do_mol", do_mol);
+      }
+      if (!pp.contains("rk_order")) {
+        rk_order = 3;
+      } else if (rk_order != 3) {
+        amrex::Abort("PSAMR.ps_wp_order=4 runs with PSAMR.rk_order=3 (its "
+                     "default under ps_wp_order=4); rk_order=2 would drop the "
+                     "stage projection, the Strang splitting and the "
+                     "second-order relaxation sub-step without notice.  "
+                     "Remove PSAMR.rk_order from the inputs.");
+      }
+      if (!pp.contains("ps_wp_mass_pos")) {
+        ps_wp_mass_pos = 1;
+        pp.add("ps_wp_mass_pos", ps_wp_mass_pos);
+      }
+      if (!pp.contains("cf_interp")) {
+#ifdef AMREX_USE_EB
+        amrex::Abort("PSAMR.ps_wp_order=4 implies PSAMR.cf_interp="
+                     "quartic_limited, which is not available under embedded "
+                     "boundaries; order 4 is not supported on embedded "
+                     "boundaries (docs/FUTURE_WORK.md section 14).");
+#endif
+        amrex::ParmParse ppa("amr");
+        int maxlev = 0;
+        ppa.query("max_level", maxlev);
+        amrex::Vector<int> rr;
+        ppa.queryarr("ref_ratio", rr);
+        for (int l = 0; l < maxlev && l < static_cast<int>(rr.size()); ++l) {
+          if (rr[l] != 2) {
+            amrex::Abort("PSAMR.ps_wp_order=4 implies PSAMR.cf_interp="
+                         "quartic_limited, which needs refinement ratio 2 "
+                         "on every level.  Use amr.ref_ratio = 2, or set "
+                         "PSAMR.cf_interp = cons (second-order coarse-fine "
+                         "interpolation).");
+          }
+        }
+        cf_interp = "quartic_limited";
+      }
+    }
+  }
+
 #if defined(USE_GERG_EOS) || defined(USE_GERGTAB_EOS)
   // PSAMR.gerg_ext_c -> gerg::set_ext_c, once, before any hydro; the
   // resolved value is added to the ParmParse table so job_info records

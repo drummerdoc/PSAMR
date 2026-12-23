@@ -1,6 +1,6 @@
 #!/bin/zsh
-# Run the 22-run regression set into $PSAMR_REG/<tag>: B5 at eight settings, the 21-case battery fingerprint,
-# the blowdown tube at four, XC2D on four ranks at four, the fine-box advection at three.
+# Run the 23-run regression set into $PSAMR_REG/<tag>: B5 at eight settings, the 21-case battery fingerprint,
+# the blowdown tube at five (one with the mass limiter off), XC2D on four ranks at four, the fine-box advection at three.
 # Usage: run_refs.sh [tag]   (default tag: ref).  EXTRA="..." adds inputs to every run.
 H=${0:A:h:h:h}; REG=${PSAMR_REG:-$HOME/src/PSAMR-trial/regression}
 R=$REG; TAG=${1:-ref}; EXTRA=${EXTRA:-}
@@ -24,6 +24,7 @@ O4="PSAMR.do_mol=1 PSAMR.rk_order=3 PSAMR.ps_wp_order=4 PSAMR.ps_validate=1"
 runtb() { d=$R/$TAG/$1; rm -rf $d; mkdir -p $d; shift; ./PSAMR2d.llvm.TPROF.PS.PR.ex inputs-x "$@" ${=EXTRA} amr.plot_int=300 amr.plot_file=$d/plt amr.check_file=$d/chk > $d/run.log 2>&1; echo "tb $(basename $d) exit $?"; }
 runtb tb_bare    PSAMR.ps_validate=1
 runtb tb_o4      ${=O4}
+runtb tb_o4mp0   ${=O4} PSAMR.ps_wp_mass_pos=0
 runtb tb_imex    ${=O4} PSAMR.ps_imex=3
 runtb tb_rk4     ${=O4} PSAMR.rk_stages=4
 cd $H/Exec/CO2_XC2D

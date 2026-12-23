@@ -47,6 +47,8 @@ do_mol                       int          0
 # stage from the coarse level's stored stages (AMReX FillPatcher::fillRK),
 # flux registers weighted by the stage.  rk_order=3 needs do_mol=1.
 # docs/PLAN_high_order.pdf section 4.
+# Under PSAMR.ps_wp_order=4 the defaults of do_mol, rk_order and cf_interp
+# become 1, 3 and quartic_limited (PSAMR.cpp read_params).
 rk_order                     int          2
 
 # under rk_order=3: 3 = SSPRK(3,3) (CFL cap 1/DIM), 4 = SSPRK(4,3)
@@ -102,7 +104,8 @@ ps_bl_reflux_e               int          1
 # fluctuations back to face averages (term b; two more ghost cells).
 ps_wp_mc                     int          0
 
-# PSAMR.ps_wp_mass_pos (0): under ps_wp_order=4, 1 = the positivity limiter
+# PSAMR.ps_wp_mass_pos (0; 1 implied by ps_wp_order=4, PSAMR.cpp read_params):
+# under ps_wp_order=4, 1 = the positivity limiter
 # of the phase-mass fluxes (docs/PLAN_high_order.pdf follow-up 27): every
 # face's fluxes and non-conserved fluctuations scaled by the donor cell's
 # theta = min(1, m_k / (dt x outflow)), so no stage removes more of a phase
