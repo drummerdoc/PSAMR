@@ -693,7 +693,7 @@ PS_umeth(const Box& bx,
          const int* bclo, const int* bchi,              // physical boundary codes (IndexDefines.H)
          const int* domlo, const int* domhi,   // transverse-term domain guard
          Array4<const Real> const& uin_arr,
-         Array4<const Real> const& /*q*/,
+         Array4<const Real> const& ps_est,   // q's slot: the per-cell state store of ps_cell_state_pass (non-EB builds; GPU review B2/C)
          Array4<const Real> const& /*qa*/,
          Array4<Real> const& dsdt_arr,
          AMREX_D_DECL(Array4<Real> const& flx1,
@@ -1555,9 +1555,12 @@ PS_umeth(const Box& bx,
             }
 #endif
         } else if (!o4) {
-        //  Item B1: one state per cell, read by all of its faces.  The
+        //  Items B1/B2: one state per cell, read by all of its faces.  The
         //  cells the faces read lie in bx grown by 2 (the wave boxes grow
-        //  the face boxes by at most one).
+        //  the face boxes by at most one).  Non-EB builds read the store
+        //  ps_cell_state_pass filled over bx grown by numGrow() (B2); EB
+        //  builds, whose regular boxes still run hydro_ctoprim, solve it here.
+#ifdef AMREX_USE_EB
         const amrex::Box sbx = amrex::grow(bx, 2);
         amrex::FArrayBox est_fab(sbx, PsEosStore::NCOMP, amrex::The_Async_Arena());
         auto const& est_w = est_fab.array();
@@ -1566,6 +1569,9 @@ PS_umeth(const Box& bx,
             ps_wp_face_states(i, j, k, uin_arr, est_w, l_pres);
         });
         const amrex::Array4<const Real> est = est_fab.const_array();
+#else
+        const amrex::Array4<const Real> est = ps_est;
+#endif
         amrex::ParallelFor(wxbx,
         [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
             ps_wp_face_st(0, i, j, k, i-1, j, k, uin_arr, est, flx1, wp_fluct_x, wp_wave_x, store_w, o4, xfbx, l_pres);
