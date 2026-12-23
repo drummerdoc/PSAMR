@@ -189,6 +189,23 @@ inline void  ps_flash_refuse_reset()      { ps_counters().reset_flash_refuse(); 
 #define PS_FLASH_REFUSE(c) \
     do { PS_COUNT(++ps_flash_refuse_count(c)); return false; } while (0)
 
+#if (defined(AMREX_USE_CUDA) || defined(AMREX_USE_HIP)) && !defined(PSAMR_FLASH_INLINE)
+#define PS_FLASH_NOINLINE __noinline__
+#else
+#define PS_FLASH_NOINLINE
+#endif
+
+// The flash's per-phase EOS query, compiled once out of line in GPU builds
+// (GPU review item I): ps_flash_source_cell queries the phase state at ten
+// sites, two of them inside its bisection and secant loops, and each inlined
+// query carries a whole copy of the (rho, e) -> T solve.  Same arithmetic as
+// eos.state_from_rho_e_phase, which it calls.
+AMREX_GPU_HOST_DEVICE PS_FLASH_NOINLINE
+inline void ps_flash_phase_state(const PsPhaseAPI& eos, int phase, double rho, double e, PsPhase& ph)
+{
+    eos.state_from_rho_e_phase(phase, rho, e, ph);
+}
+
 // Nucleate the minority phase of a single-phase metastable cell:
 //   alpha_new += beta (alpha_seed_target - alpha_new),
 //   beta = min(1 - exp(-dt/tau_flash), 0.2) w_T w_meta w_alpha,
@@ -205,11 +222,6 @@ inline void  ps_flash_refuse_reset()      { ps_counters().reset_flash_refuse(); 
 //  item I): inlined into each of its three launch variants (PS_sources.H) it
 //  took ptxas about 1000 s and 53-62 GB of memory per variant.  The build
 //  option PS_FLASH_INLINE=TRUE (Exec/Make.PSAMR) restores the inlined form.
-#if (defined(AMREX_USE_CUDA) || defined(AMREX_USE_HIP)) && !defined(PSAMR_FLASH_INLINE)
-#define PS_FLASH_NOINLINE __noinline__
-#else
-#define PS_FLASH_NOINLINE
-#endif
 AMREX_GPU_HOST_DEVICE PS_FLASH_NOINLINE
 inline bool ps_flash_source_cell(V6& U, const PsPhaseAPI& eos,
                                   double dt, double tau_flash,
@@ -252,8 +264,8 @@ inline bool ps_flash_source_cell(V6& U, const PsPhaseAPI& eos,
 
     PsPhase p_dom{};
     p_dom.alpha = (liq_dominant ? alpha_1 : alpha_2);
-    if (liq_dominant) eos.state_from_rho_e_phase(1, rho_1, e_1, p_dom);
-    else              eos.state_from_rho_e_phase(2, rho_2, e_2, p_dom);
+    if (liq_dominant) ps_flash_phase_state(eos, 1, rho_1, e_1, p_dom);
+    else              ps_flash_phase_state(eos, 2, rho_2, e_2, p_dom);
     // Accept the metastable branch state even at P <= 0 (liquid in
     // tension is maximally metastable and should flash); gating on
     // p_dom.valid would put a hard cliff at P = 0 that mirror cells
@@ -365,8 +377,8 @@ inline bool ps_flash_source_cell(V6& U, const PsPhaseAPI& eos,
     PsPhase p_other{};
     p_other.alpha = (liq_dominant ? alpha_2 : alpha_1);
     if (!abs_trace) {
-        if (liq_dominant) eos.state_from_rho_e_phase(2, rho_2, e_2, p_other);
-        else              eos.state_from_rho_e_phase(1, rho_1, e_1, p_other);
+        if (liq_dominant) ps_flash_phase_state(eos, 2, rho_2, e_2, p_other);
+        else              ps_flash_phase_state(eos, 1, rho_1, e_1, p_other);
     }
     // PSAMR.ps_flash_h_mode (documented at its accessor): energy carried
     // when a trace phase already exists (the projection path below
@@ -435,8 +447,8 @@ inline bool ps_flash_source_cell(V6& U, const PsPhaseAPI& eos,
         const double e1 = U4 / U1 - ke_cell, e2 = U5 / U2 - ke_cell;
         PsPhase c1{}, c2{};
         c1.alpha = a1; c2.alpha = 1.0 - a1;
-        eos.state_from_rho_e_phase(1, r1, e1, c1);
-        eos.state_from_rho_e_phase(2, r2, e2, c2);
+        ps_flash_phase_state(eos, 1, r1, e1, c1);
+        ps_flash_phase_state(eos, 2, r2, e2, c2);
         // Representable = finite with positive T (metastable P <= 0
         // accepted; requiring P > 0 would put a P = 0 cliff in the limiter).
         return std::isfinite(c1.T) && std::isfinite(c1.P) && c1.T > 0.0
@@ -461,8 +473,8 @@ inline bool ps_flash_source_cell(V6& U, const PsPhaseAPI& eos,
         const double e2t = U5t / U2t - ke_cell;
         PsPhase c1t{}, c2t{};
         c1t.alpha = a1t; c2t.alpha = 1.0 - a1t;
-        eos.state_from_rho_e_phase(1, r1t, e1t, c1t);
-        eos.state_from_rho_e_phase(2, r2t, e2t, c2t);
+        ps_flash_phase_state(eos, 1, r1t, e1t, c1t);
+        ps_flash_phase_state(eos, 2, r2t, e2t, c2t);
         const bool ok1 = std::isfinite(c1t.T) && std::isfinite(c1t.P) && c1t.T > 0.0;
         const bool ok2 = std::isfinite(c2t.T) && std::isfinite(c2t.P) && c2t.T > 0.0;
         if (!ok1) PS_COUNT(++ps_flash_refuse_count(PS_FLR_S1_PH1));
@@ -492,10 +504,10 @@ inline bool ps_flash_source_cell(V6& U, const PsPhaseAPI& eos,
             PsPhase c{};
             if (flash_liq) {
                 c.alpha = a1;
-                eos.state_from_rho_e_phase(1, U1 / a1, U4 / U1 - ke_cell, c);
+                ps_flash_phase_state(eos, 1, U1 / a1, U4 / U1 - ke_cell, c);
             } else {
                 c.alpha = 1.0 - a1;
-                eos.state_from_rho_e_phase(2, U2 / (1.0 - a1), U5 / U2 - ke_cell, c);
+                ps_flash_phase_state(eos, 2, U2 / (1.0 - a1), U5 / U2 - ke_cell, c);
             }
             if (!std::isfinite(c.T) || !std::isfinite(c.P) || c.T <= 0.0) return 0.0;
             const double wT = ss01((c.T - T_trip_g) / bw_T)
