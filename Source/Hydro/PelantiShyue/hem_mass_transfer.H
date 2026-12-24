@@ -15,6 +15,19 @@
 #include "hem_eos_api.H"
 #include "hem_relax_x3.H"   // ps_pressure_relax_cell, PsPressureRelaxParams
 
+//  GPU builds compile the two heavy mass-transfer functions below
+//  (ps_mass_transfer_relax_cell, called twice by the finite-rate step, and
+//  ps_mass_transfer_finite_cell, launched from three kernels in
+//  PS_sources.H) as out-of-line device functions.  Inlined, each of the
+//  three mass-transfer kernels took ptxas about 965 s and 53-62 GB of
+//  memory.  The build option PS_MT_INLINE=TRUE (Exec/Make.PSAMR) restores
+//  the inlined form.  No effect on CPU builds.
+#if (defined(AMREX_USE_CUDA) || defined(AMREX_USE_HIP)) && !defined(PSAMR_MT_INLINE)
+#define PS_MT_NOINLINE __noinline__
+#else
+#define PS_MT_NOINLINE
+#endif
+
 namespace hem {
 
 // ---- Mass-transfer early-return cause split ([PS-MTCAUSE]) ---------------
@@ -90,7 +103,7 @@ struct PsMassTransferParams {
 // pressure relaxation keeps mechanical equilibrium along the path.
 // Returns true on convergence; on failure U is left in the last
 // intermediate state (the caller decides whether to keep it).
-AMREX_GPU_HOST_DEVICE
+AMREX_GPU_HOST_DEVICE PS_MT_NOINLINE
 inline bool ps_mass_transfer_relax_cell(
     V6& U, const PsPhaseAPI& eos,
     const PsMassTransferParams& mt_p = PsMassTransferParams{},
@@ -263,7 +276,7 @@ inline bool ps_mass_transfer_relax_cell(
 //  convex combination, invariant-domain-preserving at any rate) with
 //  alpha clamped to exact [0,1] so the presence ladder owns small alpha.
 //  Any other value (including -1) aborts: the caller resolves the dial.
-AMREX_GPU_HOST_DEVICE
+AMREX_GPU_HOST_DEVICE PS_MT_NOINLINE
 inline bool ps_mass_transfer_finite_cell(V6& U, const PsPhaseAPI& eos,
                                           double dt, double tau_g,
                                           double alpha_floor = ps_const::ALPHA_ROUNDOFF,

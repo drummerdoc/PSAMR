@@ -16,6 +16,15 @@ ifeq ($(USE_MOVING_EB), TRUE)
   DEFINES += -DPSAMR_USE_MOVING_EB
 endif
 
+# GPU builds: the mass-transfer source functions ps_mass_transfer_finite_cell
+# and ps_mass_transfer_relax_cell (hem_mass_transfer.H) are compiled out of
+# line.  Inlined, each of the three mass-transfer kernels in PS_sources.H took
+# ptxas about 965 s and 53-62 GB of memory.  PS_MT_INLINE=TRUE restores the
+# inlined form (docs/RUNNING.md, section 1).  No effect on CPU builds.
+ifeq ($(PS_MT_INLINE), TRUE)
+  DEFINES += -DPSAMR_MT_INLINE
+endif
+
 # Pelanti-Shyue six-equation hydro module (co2-eos-cfd Phase 4).
 # Off by default; per-case opt-in via USE_PS_HYDRO := TRUE in the
 # Exec GNUmakefile.  When set, the conservative state grows by 5
