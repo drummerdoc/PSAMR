@@ -1,3 +1,4 @@
+#include <functional>
 #include <AMReX_CArena.H>
 #include <AMReX_REAL.H>
 #include <AMReX_Amr.H>
@@ -45,7 +46,19 @@ main(int argc, char* argv[])
   }
 
   // Make sure to catch new failures.
-  amrex::Initialize(argc, argv);
+  //  PSAMR's default for amrex.max_gpu_streams is AMReX's cap (8, not
+  //  AMReX's own default of 4): the per-box relaxation launches are each as
+  //  long as their slowest cell's serial solve, so more boxes in flight
+  //  shortens the step (3-D jet on peart, 24 Dec 2026: -20 % per step at
+  //  order 2, -15 % at order 4, plotfiles identical).  An inputs-file or
+  //  command-line value still wins.  No effect on CPU builds.
+  const std::function<void()> psamr_defaults = []() {
+#ifdef AMREX_USE_GPU
+    amrex::ParmParse pp("amrex");
+    if (!pp.contains("max_gpu_streams")) { pp.add("max_gpu_streams", 8); }
+#endif
+  };
+  amrex::Initialize(argc, argv, psamr_defaults);
 
 
   // Save the inputs file name for later.
