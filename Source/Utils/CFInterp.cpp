@@ -202,8 +202,23 @@ CFInterpQuarticLimited::interp (const FArrayBox&  crse,
     Array4<Real>       const& finearr = fine.array(fine_comp);
 
     if (runon == RunOn::Gpu && Gpu::inLaunchRegion()) {
-        amrex::ParallelFor(cbox, ncomp,
-            [=] AMREX_GPU_DEVICE (int ic, int jc, int kc, int n) noexcept {
+        // One thread per (coarse cell, component).  ParallelFor(box, ncomp)
+        // would give one thread per coarse cell looping over every
+        // component, and these launches are small (a ghost-region patch,
+        // often one block), so the components went serially on a nearly
+        // empty GPU.  Component outermost in the flat index keeps adjacent
+        // threads on adjacent cells of one component.  Same arithmetic per
+        // value, so the same results.
+        const Long npts = cbox.numPts();
+        const auto lo   = amrex::lbound(cbox);
+        const auto len  = amrex::length(cbox);
+        amrex::ParallelFor(npts * ncomp,
+            [=] AMREX_GPU_DEVICE (Long idx) noexcept {
+                const int  n = static_cast<int>(idx / npts);
+                Long       r = idx - n * npts;
+                const int ic = lo.x + static_cast<int>(r % len.x);  r /= len.x;
+                const int jc = lo.y + static_cast<int>(r % len.y);  r /= len.y;
+                const int kc = lo.z + static_cast<int>(r);
                 quartic_limited_cell(ic, jc, kc, n, crsearr, finearr, target);
             });
     } else {
