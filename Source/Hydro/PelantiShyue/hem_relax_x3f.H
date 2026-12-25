@@ -89,13 +89,6 @@ struct PsX3fParams {
     int    fixed_newton = 0;      // > 0: fixed-count mode (see header)
     double tol        = 1.0e-10;  // scaled residual inf-norm, adaptive exit
     double tol_fixed  = 1.0e-8;   // acceptance in fixed-count mode
-    //  Build option PS_RELAX_F32 (PSAMR_RELAX_F32=1, PR backend): an
-    //  adaptive Newton first iterates on the FP32 forward pair until the
-    //  scaled residual falls below f32_tol, a step fails, or max_newton
-    //  FP32 steps; then it goes on in FP64 from there to tol, exactly as
-    //  without the option (from its own start if FP64 rejects the FP32
-    //  iterate).  The FP64 iteration budget is unchanged.
-    double f32_tol    = 1.0e-5;
     //  Jacobian: 0 analytic (the EOS partials (dP/drho)_T, (dP/dT)_rho,
     //  (de/drho)_T, c_v and s through dg = -s dT + v dP, with c_v frozen
     //  in the rate derivatives: one forward pair per iteration);
@@ -140,7 +133,6 @@ struct PsX3fParams {
     int*    it_out    = nullptr;  // Newton iterations (all solves)
     int*    sub_out   = nullptr;  // sub-steps attempted
     int*    fwd_out   = nullptr;  // forward EOS evaluations (pairs)
-    int*    fwd32_out = nullptr;  // FP32 forward pairs (build option PS_RELAX_F32)
     int*    inv_out   = nullptr;  // entry inversion iterations
     int*    status    = nullptr;  // PsX3Status
     double* dT_pre    = nullptr;
@@ -275,7 +267,7 @@ inline bool ps_x3f_relax_cell(V6& U, const PsPhaseAPI& eos, double dt,
         return std::isfinite(rT) && std::isfinite(rM);
     };
     auto residual = [&](const Base& b, double dtl, int n, const double z[5],
-                        double F[5], Trial& t, bool lo = false) -> bool {
+                        double F[5], Trial& t) -> bool {
         const double a = z[0], T1 = z[1], T2 = z[2];
         //  n = 3: the transfers are the offsets (zero except in the IMEX final apply).
         const double q = (n == 5) ? z[3] : q_off, dm = (n == 5) ? z[4] : dm_off;
@@ -283,19 +275,9 @@ inline bool ps_x3f_relax_cell(V6& U, const PsPhaseAPI& eos, double dt,
         if (!(a > 0.0) || !(a < 1.0)) return false;
         t.m1 = b.m1 - dm; t.m2 = b.m2 + dm;
         if (!(t.m1 > 0.0) || !(t.m2 > 0.0)) return false;
-#if PSAMR_RELAX_F32 && defined(PSAMR_HAS_RT_F32)
-        if (lo) {
-            eos.state_from_rho_T_phase_f32(1, t.m1 / a, T1, t.p1);
-            eos.state_from_rho_T_phase_f32(2, t.m2 / (1.0 - a), T2, t.p2);
-            count(xp.fwd32_out);
-        } else
-#endif
-        {
-            amrex::ignore_unused(lo);
-            eos.state_from_rho_T_phase(1, t.m1 / a, T1, t.p1);
-            eos.state_from_rho_T_phase(2, t.m2 / (1.0 - a), T2, t.p2);
-            count(xp.fwd_out);
-        }
+        eos.state_from_rho_T_phase(1, t.m1 / a, T1, t.p1);
+        eos.state_from_rho_T_phase(2, t.m2 / (1.0 - a), T2, t.p2);
+        count(xp.fwd_out);
         if (!t.p1.valid || !t.p2.valid) return false;
         const double P_s = std::max(std::max(std::abs(b.P1), std::abs(b.P2)), 1.0);
         const double E_s = std::abs(b.U1) + std::abs(b.U2) + 1.0;
@@ -464,59 +446,29 @@ inline bool ps_x3f_relax_cell(V6& U, const PsPhaseAPI& eos, double dt,
         };
         clamp(z);
         double F[5] = {0, 0, 0, 0, 0};
-        //  The FP64 start: the residual at z, or, when z is inadmissible,
-        //  the predictor shrunk toward the base in alpha and T and the
-        //  total transfer toward zero (with offsets that is the stage
-        //  increment toward minus the offset, kept as built; a shrink
-        //  toward the offset is untested).
-        auto start64 = [&]() -> bool {
-            if (residual(b, dtl, n, z, F, t)) return true;
+        if (!residual(b, dtl, n, z, F, t)) {
+            //  Inadmissible start: shrink the predictor toward the base in
+            //  alpha and T, and the total transfer toward zero (with offsets
+            //  that is the stage increment toward minus the offset, kept as
+            //  built; a shrink toward the offset is untested).
             int h = 0;
             while (h++ < 12) {
                 if (n == 5) { z[3] *= 0.5; z[4] *= 0.5; }
                 z[0] = 0.5 * (z[0] + b.a); z[1] = 0.5 * (z[1] + b.T1); z[2] = 0.5 * (z[2] + b.T2);
                 if (residual(b, dtl, n, z, F, t)) break;
             }
-            return t.ok;
-        };
+            if (!t.ok) return 1;
+        }
+        double Nc = inf_norm(n, F);
         const bool fixed = (xp.fixed_newton > 0);
         const int  nmax  = fixed ? xp.fixed_newton : xp.max_newton;
-        //  lo: the FP32 search phase (PS_RELAX_F32; adaptive mode only).
-#if PSAMR_RELAX_F32 && defined(PSAMR_HAS_RT_F32)
-        bool lo = !fixed && (xp.f32_tol > 0.0);
-        double z0[5] = {z[0], z[1], z[2], z[3], z[4]};
-        if (lo && !residual(b, dtl, n, z, F, t, true)) lo = false;
-        if (!lo && !start64()) return 1;
-        const int nmax_all = nmax + (lo ? xp.max_newton : 0);
-#else
-        constexpr bool lo = false;
-        if (!start64()) return 1;
-        const int nmax_all = nmax;
-#endif
-        double Nc = inf_norm(n, F);
-        //  End of the FP32 phase: the FP64 residual at its iterate, or the
-        //  FP64 start from the solve's own start if FP64 rejects it.
-        auto to64 = [&]() -> bool {
-#if PSAMR_RELAX_F32 && defined(PSAMR_HAS_RT_F32)
-            lo = false;
-            if (!residual(b, dtl, n, z, F, t)) {
-                for (int i = 0; i < 5; ++i) z[i] = z0[i];
-                if (!start64()) return false;
-            }
-            Nc = inf_norm(n, F);
-#endif
-            return true;
-        };
-        int n64 = 0;
         //  Safeguard (adaptive mode): when a line search on an analytic
         //  step fails, the rest of this solve uses the finite-difference
         //  Jacobian (the frozen-c_v approximation can misdirect a step on
         //  a near-critical or far-extended phase); paid only where needed.
         bool use_fd = (xp.jac != 0);
-        for (int it = 0; it < nmax_all; ++it) {
-            if (lo && (Nc < xp.f32_tol || it >= xp.max_newton)) { if (!to64()) return 1; }
-            if (!lo && !fixed && Nc < xp.tol) return 0;
-            if (!lo && n64++ >= nmax) break;
+        for (int it = 0; it < nmax; ++it) {
+            if (!fixed && Nc < xp.tol) return 0;
             ++nit; count(xp.it_out);
             double J[5][5], rhs[5], dz[5];
             double hh[5];
@@ -526,7 +478,7 @@ inline bool ps_x3f_relax_cell(V6& U, const PsPhaseAPI& eos, double dt,
             hh[3] = 1.0e-6 * std::abs(z[3]) + 1.0e-10 * E_s;
             hh[4] = 1.0e-6 * std::abs(z[4]) + 1.0e-13 * rho_mix;
             bool jac_ok = true;
-            if (!use_fd || lo) jacobian(b, dtl, n, z, t, J);
+            if (!use_fd) jacobian(b, dtl, n, z, t, J);
             else
             for (int j = 0; j < n; ++j) {   // forward-difference Jacobian
                 double zp[5] = {z[0], z[1], z[2], z[3], z[4]};
@@ -542,10 +494,7 @@ inline bool ps_x3f_relax_cell(V6& U, const PsPhaseAPI& eos, double dt,
             }
             if (!jac_ok) return 1;
             for (int i = 0; i < n; ++i) rhs[i] = -F[i];
-            if (!x3f_detail::solve_small(n, J, rhs, dz)) {
-                if (lo) { if (!to64()) return 1; continue; }
-                return 1;
-            }
+            if (!x3f_detail::solve_small(n, J, rhs, dz)) return 1;
             //  Step caps: 30 % of the alpha margin and of each T.
             double lam = 1.0;
             {
@@ -571,7 +520,7 @@ inline bool ps_x3f_relax_cell(V6& U, const PsPhaseAPI& eos, double dt,
             } else {
                 int h = 0;
                 for (;;) {
-                    if (residual(b, dtl, n, zn, Fn, tn, lo)) {
+                    if (residual(b, dtl, n, zn, Fn, tn)) {
                         const double Nn = inf_norm(n, Fn);
                         if (Nn < Nc) break;
                     }
@@ -579,7 +528,6 @@ inline bool ps_x3f_relax_cell(V6& U, const PsPhaseAPI& eos, double dt,
                     for (int i = 0; i < n; ++i) zn[i] = 0.5 * (zn[i] + z[i]);
                 }
                 if (h > 10) {
-                    if (lo) { if (!to64()) return 1; continue; }  // FP32 stalls: go on in FP64
                     if (!use_fd) { use_fd = true; continue; }   // retry this iterate with the FD Jacobian
                     return 1;
                 }

@@ -34,13 +34,6 @@ endif
 PS_EOS_NEWTON ?= 2
 DEFINES += -DPSAMR_EOS_NEWTON=$(PS_EOS_NEWTON)
 
-# GPU review item R2: PS_RELAX_F32=1 lets the mode-6 relaxation Newton
-# (hem_relax_x3f.H) search on an FP32 copy of the forward EOS pair before
-# finishing in FP64 to the unchanged tolerance (PR backend only; other
-# backends ignore it).  Default 0: the FP64 Newton throughout.
-PS_RELAX_F32 ?= 0
-DEFINES += -DPSAMR_RELAX_F32=$(PS_RELAX_F32)
-
 # Pelanti-Shyue six-equation hydro module (co2-eos-cfd Phase 4).
 # Off by default; per-case opt-in via USE_PS_HYDRO := TRUE in the
 # Exec GNUmakefile.  When set, the conservative state grows by 5
