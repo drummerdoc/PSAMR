@@ -300,19 +300,22 @@ inline void pureParams2(const PR& e, amrex::Real T,
 //      s_dep  =  R ln((v-b)/v) + a' L / (2 sqrt 2 b)
 //      cv_dep =  T a'' L / (2 sqrt 2 b)
 // =====================================================================
-AMREX_GPU_HOST_DEVICE
-inline void departureFunctions(const PRFluid& f, amrex::Real T, amrex::Real v_m,
-                               amrex::Real& e_dep, amrex::Real& s_dep,
-                               amrex::Real& cv_dep)
+//  departure_from_params: the departure functions from parameters the
+//  caller already has (pureParams2 at the same T); v_m fenced as below.
+//  state_from_T_v uses it so one forward state builds a, b once.
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+void departure_from_params(amrex::Real T, amrex::Real v_m,
+                           amrex::Real a, amrex::Real dadT, amrex::Real d2adT2,
+                           amrex::Real b,
+                           amrex::Real& e_dep, amrex::Real& s_dep,
+                           amrex::Real& cv_dep)
 {
-    amrex::Real a, dadT, d2adT2, b;
-    pureParams2(f.pr, T, a, dadT, d2adT2, b);
-
     // Covolume fence: PR is defined only for v_m > b (rho < M/b ~ 1650
     // kg/m3 for CO2).  A per-phase density rho_k = m_k/alpha_k can pass
     // the pole transiently; without the fence log((v_m-b)/v_m) is NaN and
     // the T solve is lost.  The fence keeps the state finite so the
-    // validator can see and count it.  Same fence in state_from_T_v.
+    // validator can see and count it.  Same fence in state_from_T_v
+    // (idempotent: a fenced v_m passes unchanged).
     v_m = amrex::max(v_m, b * amrex::Real(1.000001));
 
     amrex::Real L = std::log((v_m + PR_sigma1*b)/(v_m + PR_sigma2*b));
@@ -321,6 +324,16 @@ inline void departureFunctions(const PRFluid& f, amrex::Real T, amrex::Real v_m,
     e_dep  = -(a - T*dadT) * L * K;
     s_dep  =  R_gas * std::log((v_m - b)/v_m) + dadT * L * K;
     cv_dep =  T * d2adT2 * L * K;
+}
+
+AMREX_GPU_HOST_DEVICE
+inline void departureFunctions(const PRFluid& f, amrex::Real T, amrex::Real v_m,
+                               amrex::Real& e_dep, amrex::Real& s_dep,
+                               amrex::Real& cv_dep)
+{
+    amrex::Real a, dadT, d2adT2, b;
+    pureParams2(f.pr, T, a, dadT, d2adT2, b);
+    departure_from_params(T, v_m, a, dadT, d2adT2, b, e_dep, s_dep, cv_dep);
 }
 
 // =====================================================================
@@ -398,7 +411,10 @@ inline State state_from_T_v(const PRFluid& f, amrex::Real T, amrex::Real v_m,
                             //  (hem::ps_pressure_project_cell) balances, so that a liquid
                             //  in tension is seen at its own pressure.  Equal to State::P
                             //  wherever the floor is inert.
-                            amrex::Real* P_nofloor_out = nullptr)
+                            amrex::Real* P_nofloor_out = nullptr,
+                            //  The departure part of c_v per mole (cv_dep of
+                            //  departureFunctions at the same (T, v_m)).
+                            amrex::Real* cv_dep_out = nullptr)
 {
     if (extended_out) *extended_out = 0;
     amrex::Real a, dadT, d2adT2, b;
@@ -461,7 +477,8 @@ inline State state_from_T_v(const PRFluid& f, amrex::Real T, amrex::Real v_m,
 
     // departure functions
     amrex::Real e_dep, s_dep, cv_dep;
-    departureFunctions(f, T, v_m, e_dep, s_dep, cv_dep);
+    departure_from_params(T, v_m, a, dadT, d2adT2, b, e_dep, s_dep, cv_dep);
+    if (cv_dep_out) *cv_dep_out = cv_dep;
 
     // ideal-gas part (per mole)
     amrex::Real e_ig = e_ig_per_mole(f, T);

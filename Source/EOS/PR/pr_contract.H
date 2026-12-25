@@ -266,7 +266,8 @@
   //  Forward branch-locked (rho, T) -> {P, e, s, c, cv}: the closed-form
   //  PR state on the requested branch (hem::state_from_T_v, with its
   //  spinodal continuation and pressure floor) plus the real-fluid c_v
-  //  from the same departure functions.  No inversion: the flattened
+  //  from the same departure functions (its cv_dep output: one pureParams2
+  //  and one departure evaluation per call).  No inversion: the flattened
   //  relaxation operator (hem_relax_x3f.H) iterates on T_k directly and
   //  needs exactly this surface.  Validity is the forward domain:
   //  T in [1, 5000] K, the T bracket of the (rho,e) inversion.
@@ -289,10 +290,9 @@
       amrex::Real dPdv_T = amrex::Real(0), dPdT_v = amrex::Real(0), P_raw = amrex::Real(0);
       amrex::Real P_nf = amrex::Real(0);
       int extended = 0;
-      const hem::State s = hem::state_from_T_v(f, T, v_m, phase, false, &dPdv_T, &dPdT_v, &P_raw, &extended, &P_nf);
+      amrex::Real cv_dep = amrex::Real(0);
+      const hem::State s = hem::state_from_T_v(f, T, v_m, phase, false, &dPdv_T, &dPdT_v, &P_raw, &extended, &P_nf, &cv_dep);
       if (P_nofloor) *P_nofloor = P_nf;
-      amrex::Real e_dep, s_dep, cv_dep;
-      hem::departureFunctions(f, T, v_m, e_dep, s_dep, cv_dep);
       P = s.P; E = s.e; S = s.s; Cs = s.c;
       Cv = (hem::R_gas * hem::cv_ig_over_R(f, T) + cv_dep) / f.M;
       if (dPdrho_T || dPdT_rho || dedrho_T) {
