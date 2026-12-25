@@ -1217,13 +1217,139 @@ inline bool state_from_rho_e_try(const PRFluid& f, amrex::Real rho, amrex::Real 
 }
 
 // =====================================================================
+//  Build option PS_EOS_NEWTON (Exec/Make.PSAMR; GPU review item E): how
+//  state_from_rho_e_phase_try finds T inside the proven bracket.
+//    0 (default)  Illinois (bracketed false position) on [T_MIN, T_MAX].
+//    1            safeguarded Newton with the analytic c_v, inside the
+//                 same bracket, from a fixed seed by branch.
+//    2            a single-precision Newton search first (the FP32 copy of
+//                 the energy below), then the FP64 Newton of 1 as polish;
+//                 the two bracket-end checks are made in FP32 first and in
+//                 FP64 only near a bound or when the polish does not meet
+//                 the residual test, so the no-root verdict is always the
+//                 FP64 one of 0.
+//  1 and 2 stop on the same FP64 test as 0, so T moves only within that
+//  tolerance (offline replay of 6.2 M recorded queries, 25 Dec 2026:
+//  |dT|/T <= 1e-12 on the jet and XC2D, <= 5.5e-11 on the tube; FP64
+//  energy evaluations per solve 11.3-12 for 0, 6.0-6.9 for 1, 1.7-2.7
+//  plus 5-7.4 FP32 ones for 2).  A build option rather than an inputs key:
+//  the solve is inlined into many kernels, and a run-time switch would
+//  compile all three into every one of them.
+// =====================================================================
+#ifndef PSAMR_EOS_NEWTON
+#define PSAMR_EOS_NEWTON 0
+#endif
+#if (PSAMR_EOS_NEWTON != 0) && (PSAMR_EOS_NEWTON != 1) && (PSAMR_EOS_NEWTON != 2)
+#error "PSAMR_EOS_NEWTON must be 0, 1 or 2"
+#endif
+
+#if PSAMR_EOS_NEWTON != 0
+//  e and c_v per mass at (T, v_m): the departure functions' cv_dep, which
+//  e_from_T_v computes and discards, is the Newton derivative.
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+void ps_e_cv_from_T_v(const PRFluid& f, amrex::Real T, amrex::Real v_m,
+                      amrex::Real& e, amrex::Real& cv)
+{
+    amrex::Real e_dep, s_dep, cv_dep;
+    departureFunctions(f, T, v_m, e_dep, s_dep, cv_dep);
+    e  = (e_ig_per_mole(f, T) + e_dep) / f.M;
+    cv = (R_gas * cv_ig_over_R(f, T) + cv_dep) / f.M;
+}
+
+//  Safeguarded Newton for e(T) = e_target in [lo, hi], e increasing in T.
+//  Each evaluation tightens the bracket by the sign of the residual.  A
+//  Newton step that leaves the bracket, or one after two steps in a row
+//  that failed to halve the residual, is replaced by bisection.  Same stop
+//  test as the Illinois loop.  r_out is the last residual, for the caller
+//  that needs to know whether the residual test (not the bracket width)
+//  ended the solve.
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+amrex::Real ps_newton_bracketed_T(const PRFluid& f, amrex::Real v_m, amrex::Real e_target,
+                                  amrex::Real lo, amrex::Real hi, amrex::Real T,
+                                  amrex::Real& r_out)
+{
+    const amrex::Real tol = amrex::Real(1e-12)*std::abs(e_target) + amrex::Real(1e-9);
+    if (!(T > lo && T < hi)) { T = amrex::Real(0.5)*(lo + hi); }
+    amrex::Real rprev = amrex::Real(1e300);
+    int slow = 0;
+    amrex::Real r = amrex::Real(0);
+    for (int it = 0; it < 100; ++it) {
+        amrex::Real e, cv;
+        ps_e_cv_from_T_v(f, T, v_m, e, cv);
+        r = e - e_target;
+        if (r > amrex::Real(0)) { hi = T; } else { lo = T; }
+        if (std::abs(r) <= tol ||
+            std::abs(hi - lo) < amrex::Real(1e-13)*std::abs(T) + amrex::Real(1e-14)) { break; }
+        amrex::Real Tn = T - r/cv;
+        if (std::abs(r) > amrex::Real(0.5)*rprev) { ++slow; } else { slow = 0; }
+        rprev = std::abs(r);
+        if (!(Tn > lo && Tn < hi) || slow >= 2) { Tn = amrex::Real(0.5)*(lo + hi); slow = 0; }
+        T = Tn;
+    }
+    r_out = r;
+    return T;
+}
+#endif
+
+#if PSAMR_EOS_NEWTON == 2
+//  FP32 copy of e and c_v per mass (the formulas of pureParams2,
+//  departureFunctions, h_ig_per_mole and cv_ig_over_R), for the search
+//  only: every answer is polished and checked in FP64.
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+void ps_e_cv_from_T_v_f32(const PRFluid& f, float T, float v, float& e, float& cv)
+{
+    const float Tc = float(f.pr.Tc), Pc = float(f.pr.Pc), kap = float(f.pr.kappa);
+    const float R  = float(R_gas), M = float(f.M);
+    const float ac = float(PR_Omega_a)*R*R*Tc*Tc/Pc;
+    const float b  = float(PR_Omega_b)*R*Tc/Pc;
+    const float sqTTc = std::sqrt(T*Tc);
+    const float sa    = 1.0f + kap*(1.0f - std::sqrt(T/Tc));
+    const float a     = ac*sa*sa;
+    const float dadT  = ac*(-kap*sa/sqTTc);
+    const float d2    = ac*(kap/(2.0f*T))*(kap/Tc + sa/sqTTc);
+    v = (v > b*1.000001f) ? v : b*1.000001f;
+    const float L = std::log((v + float(PR_sigma1)*b)/(v + float(PR_sigma2)*b));
+    const float K = 1.0f/(float(PR_sdiff)*b);
+    const float a0 = float(f.a_cp[0]), a1 = float(f.a_cp[1]), a2 = float(f.a_cp[2]),
+                a3 = float(f.a_cp[3]), a4 = float(f.a_cp[4]);
+    const float hig  = R*T*(a0 + T*(a1*0.5f + T*(a2*(1.0f/3.0f) + T*(a3*0.25f + T*a4*0.2f))));
+    const float cvig = R*(a0 + T*(a1 + T*(a2 + T*(a3 + T*a4)))) - R;
+    e  = (hig - R*T - (a - T*dadT)*L*K)/M;
+    cv = (cvig + T*d2*L*K)/M;
+}
+
+//  FP32 safeguarded Newton to |dT| < 2e-6 T.  False on a non-finite value
+//  or no convergence in 40 steps (then the FP64 search starts from the
+//  branch seed instead).
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+bool ps_newton_T_f32(const PRFluid& f, float v, float e_target, float T0, float& T)
+{
+    float lo = 1.0f, hi = 5000.0f;
+    T = T0;
+    for (int it = 0; it < 40; ++it) {
+        float e, cv;
+        ps_e_cv_from_T_v_f32(f, T, v, e, cv);
+        if (!(e == e) || !(cv > 0.0f) || !(cv < 3.0e38f)) { return false; }
+        const float r = e - e_target;
+        if (r > 0.0f) { hi = T; } else { lo = T; }
+        float Tn = T - r/cv;
+        if (!(Tn > lo && Tn < hi)) { Tn = 0.5f*(lo + hi); }
+        if (std::abs(Tn - T) < 2.0e-6f*T) { T = Tn; return true; }
+        T = Tn;
+    }
+    return false;
+}
+#endif
+
+// =====================================================================
 //  state_from_rho_e_phase_try — branch-locked (rho,e) -> State.  Skips
 //  the dome check and evaluates the requested branch, continued
 //  metastably past the saturation envelope: what the six-equation model
 //  needs to represent each phase independently in a two-phase cell.  No
-//  dome fallback: the requested branch or nothing.  Bracketed Illinois on
-//  [T_MIN, T_MAX]; no sign change returns false with the nearest bound in
-//  `out` for the diagnostic, and the caller decides (PsPhaseAPI's
+//  dome fallback: the requested branch or nothing.  A bracketed solve on
+//  [T_MIN, T_MAX] (Illinois, or Newton under the build option
+//  PS_EOS_NEWTON above); no sign change returns false with the nearest
+//  bound in `out` for the diagnostic, and the caller decides (PsPhaseAPI's
 //  ph.valid channel reports it; the wrapper below aborts).
 // =====================================================================
 AMREX_GPU_HOST_DEVICE
@@ -1235,9 +1361,26 @@ inline bool state_from_rho_e_phase_try(const PRFluid& f, amrex::Real rho,
     constexpr amrex::Real T_MAX = amrex::Real(5000.0);
     const amrex::Real v_m = v_PR_from_rho(f, rho);
 
-    //  The bracket ends' energies only (e_from_T_v, bitwise the full
-    //  state's e; GPU review item D); the full end state is built only for
-    //  the no-root report.
+    //  The no-root verdict on the FP64 bracket-end energies: the same test
+    //  under every PS_EOS_NEWTON value (under 2 it is reached only near a
+    //  bound or when the polish misses the residual test, below).
+    auto noroot_check = [&](State& o) -> bool {
+        //  The bracket ends' energies only (e_from_T_v, bitwise the full
+        //  state's e; GPU review item D); the full end state is built only
+        //  for the no-root report.
+        const amrex::Real ea = e_from_T_v(f, T_MIN, v_m);   // bracket end
+        const amrex::Real eb = e_from_T_v(f, T_MAX, v_m);   // bracket end
+        if (e_target <= ea || e_target >= eb) {
+#if defined(PSAMR_PS_DIAG) && !defined(AMREX_USE_GPU)
+            if (e_target <= ea) PS_CENSUS(n_noroot_lo); else PS_CENSUS(n_noroot_hi);
+#endif
+            o = state_from_T_v(f, (e_target <= ea) ? T_MIN : T_MAX, v_m, phase, true);   // nearest bound, for reporting only
+            return false;
+        }
+        return true;
+    };
+
+#if PSAMR_EOS_NEWTON == 0
     const amrex::Real ea = e_from_T_v(f, T_MIN, v_m);   // bracket end
     const amrex::Real eb = e_from_T_v(f, T_MAX, v_m);   // bracket end
     if (e_target <= ea || e_target >= eb) {
@@ -1247,6 +1390,7 @@ inline bool state_from_rho_e_phase_try(const PRFluid& f, amrex::Real rho,
         out = state_from_T_v(f, (e_target <= ea) ? T_MIN : T_MAX, v_m, phase, true);   // nearest bound, for reporting only
         return false;
     }
+    (void)noroot_check;
 
     amrex::Real a = T_MIN, b = T_MAX, fa = ea - e_target, fb = eb - e_target;
     amrex::Real T = amrex::Real(0.5)*(a+b);
@@ -1261,6 +1405,41 @@ inline bool state_from_rho_e_phase_try(const PRFluid& f, amrex::Real rho,
         if (fc*fb < amrex::Real(0)) { a = b; fa = fb; } else { fa *= amrex::Real(0.5); }
         b = c; fb = fc;
     }
+#else
+    const amrex::Real seed = (phase == Phase3::Liquid) ? amrex::Real(250.0) : amrex::Real(300.0);
+#if PSAMR_EOS_NEWTON == 1
+    if (!noroot_check(out)) { return false; }
+    amrex::Real r = amrex::Real(0);
+    const amrex::Real T = ps_newton_bracketed_T(f, v_m, e_target, T_MIN, T_MAX, seed, r);
+    (void)r;
+#else
+    //  FP32 end checks, with a margin far above their rounding error; the
+    //  FP64 verdict decides whenever the target is within it.
+    bool checked = false;
+    {
+        float ea32, eb32, cv32;
+        ps_e_cv_from_T_v_f32(f, float(T_MIN), float(v_m), ea32, cv32);
+        ps_e_cv_from_T_v_f32(f, float(T_MAX), float(v_m), eb32, cv32);
+        const amrex::Real mga = amrex::Real(1e-4)*std::abs(amrex::Real(ea32)) + amrex::Real(1.0);
+        const amrex::Real mgb = amrex::Real(1e-4)*std::abs(amrex::Real(eb32)) + amrex::Real(1.0);
+        if (!(e_target > amrex::Real(ea32) + mga && e_target < amrex::Real(eb32) - mgb)) {
+            if (!noroot_check(out)) { return false; }
+            checked = true;
+        }
+    }
+    float T32 = float(seed);
+    const bool ok32 = ps_newton_T_f32(f, float(v_m), float(e_target), float(seed), T32);
+    amrex::Real r = amrex::Real(0);
+    const amrex::Real T = ps_newton_bracketed_T(f, v_m, e_target, T_MIN, T_MAX,
+                                                ok32 ? amrex::Real(T32) : seed, r);
+    //  A solve that ended on the bracket width rather than the residual
+    //  test gets the FP64 verdict too, so a target the FP32 ends misjudged
+    //  can never come back as a state.
+    if (!checked && !(std::abs(r) <= amrex::Real(1e-12)*std::abs(e_target) + amrex::Real(1e-9))) {
+        if (!noroot_check(out)) { return false; }
+    }
+#endif
+#endif
     out = state_from_T_v(f, T, v_m, phase);
     return true;
 }
