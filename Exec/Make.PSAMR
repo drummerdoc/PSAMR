@@ -26,14 +26,13 @@ ifeq ($(PS_MT_INLINE), TRUE)
 endif
 
 # GPU review item E: PS_EOS_NEWTON selects how the branch-locked (rho,e)
-# inversion finds T inside its proven bracket (hem_pr_state.H): 0 Illinois
-# (default), 1 safeguarded FP64 Newton, 2 an FP32 Newton search then the
-# FP64 Newton as polish.  Same stop test and the same no-root verdict in
-# all three; 1 and 2 move T within that tolerance (docs/RUNNING.md, section 1).
-PS_EOS_NEWTON ?= 0
-ifneq ($(PS_EOS_NEWTON), 0)
-  DEFINES += -DPSAMR_EOS_NEWTON=$(PS_EOS_NEWTON)
-endif
+# inversion finds T inside its proven bracket (hem_pr_state.H): 0 Illinois,
+# 1 safeguarded FP64 Newton, 2 (default, Marc 25 Dec 2026) an FP32 Newton
+# search then the FP64 Newton as polish.  Same stop test and the same
+# no-root verdict in all three; 1 and 2 move T within that tolerance
+# (docs/RUNNING.md, section 1).
+PS_EOS_NEWTON ?= 2
+DEFINES += -DPSAMR_EOS_NEWTON=$(PS_EOS_NEWTON)
 
 # Pelanti-Shyue six-equation hydro module (co2-eos-cfd Phase 4).
 # Off by default; per-case opt-in via USE_PS_HYDRO := TRUE in the

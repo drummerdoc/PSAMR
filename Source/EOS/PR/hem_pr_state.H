@@ -1219,10 +1219,10 @@ inline bool state_from_rho_e_try(const PRFluid& f, amrex::Real rho, amrex::Real 
 // =====================================================================
 //  Build option PS_EOS_NEWTON (Exec/Make.PSAMR; GPU review item E): how
 //  state_from_rho_e_phase_try finds T inside the proven bracket.
-//    0 (default)  Illinois (bracketed false position) on [T_MIN, T_MAX].
+//    0            Illinois (bracketed false position) on [T_MIN, T_MAX].
 //    1            safeguarded Newton with the analytic c_v, inside the
 //                 same bracket, from a fixed seed by branch.
-//    2            a single-precision Newton search first (the FP32 copy of
+//    2 (default)  a single-precision Newton search first (the FP32 copy of
 //                 the energy below), then the FP64 Newton of 1 as polish;
 //                 the two bracket-end checks are made in FP32 first and in
 //                 FP64 only near a bound or when the polish does not meet
@@ -1237,7 +1237,7 @@ inline bool state_from_rho_e_try(const PRFluid& f, amrex::Real rho, amrex::Real 
 //  compile all three into every one of them.
 // =====================================================================
 #ifndef PSAMR_EOS_NEWTON
-#define PSAMR_EOS_NEWTON 0
+#define PSAMR_EOS_NEWTON 2
 #endif
 #if (PSAMR_EOS_NEWTON != 0) && (PSAMR_EOS_NEWTON != 1) && (PSAMR_EOS_NEWTON != 2)
 #error "PSAMR_EOS_NEWTON must be 0, 1 or 2"
