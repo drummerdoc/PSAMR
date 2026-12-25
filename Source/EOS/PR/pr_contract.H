@@ -317,6 +317,107 @@
       return std::isfinite(P) && std::isfinite(E) && std::isfinite(Cv);
   }
 
+#if PSAMR_RELAX_F32
+  //  FP32 copy of RTY2PESCv_phase for the search phase of the mode-6
+  //  relaxation Newton (hem_relax_x3f.H, build option PS_RELAX_F32): the
+  //  same formulas (pureParams2, the covolume fence, the spinodal
+  //  extension past the tabulated branch edge, the departure functions,
+  //  the ideal-gas parts, the positive pressure floor) in single
+  //  precision.  No census and no march: false when the edge table has no
+  //  answer at T, and the caller goes on in FP64.  The Newton always
+  //  finishes and is judged in FP64; nothing from here is committed.
+#define PSAMR_HAS_RT_F32 1
+  struct PrF32 { float P, P_raw, dPdv, dPdT; bool ext; };
+  AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+  bool pr_P_f32(const hem::PRFluid& f, double T_d, float T, float v, bool want_liq,
+                float a, float dadT, float b, PrF32& o)
+  {
+      const float R = float(hem::R_gas), M = float(f.M), cs = float(f.c_shift);
+      const float D = v*v + 2.0f*b*v - b*b;
+      o.P = R*T/(v - b) - a/D;
+      o.dPdv = -R*T/((v - b)*(v - b)) + 2.0f*a*(v + b)/(D*D);
+      o.dPdT = R/(v - b) - dadT/D;
+      o.P_raw = o.P; o.ext = false;
+      if (T_d < double(f.pr.Tc)) {
+          double ve = 0.0;
+          if (!pr_edge::lookup(T_d, want_liq, ve)) return false;
+          if (ve > 0.0) {
+              const float vE = float(ve);
+              const bool past = want_liq ? (v > vE) : (v < vE);
+              if (past) {
+                  o.ext = true;
+                  const float DE = vE*vE + 2.0f*b*vE - b*b;
+                  const float csq_floor = 2500.0f;
+                  o.P = (R*T/(vE - b) - a/DE) + csq_floor*(M/(v + cs) - M/(vE + cs));
+                  o.dPdv = -M/((v + cs)*(v + cs))*csq_floor;
+              }
+          }
+      }
+      return true;
+  }
+  AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+  void pr_params_f32(const hem::PRFluid& f, float T, float& a, float& dadT, float& d2, float& b)
+  {
+      const float Tc = float(f.pr.Tc), Pc = float(f.pr.Pc), kap = float(f.pr.kappa);
+      const float R  = float(hem::R_gas);
+      const float ac = float(hem::PR_Omega_a)*R*R*Tc*Tc/Pc;
+      b = float(hem::PR_Omega_b)*R*Tc/Pc;
+      const float sqTTc = std::sqrt(T*Tc);
+      const float sa    = 1.0f + kap*(1.0f - std::sqrt(T/Tc));
+      a    = ac*sa*sa;
+      dadT = ac*(-kap*sa/sqTTc);
+      d2   = ac*(kap/(2.0f*T))*(kap/Tc + sa/sqTTc);
+  }
+  AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+  bool RTY2PESCv_phase_f32(double R_d, double T_d, hem::Phase3 phase,
+                           float& P, float& E, float& S, float& Cs, float& Cv,
+                           float& dPdrho_T, float& dPdT_rho, float& dedrho_T)
+  {
+      if (!(T_d >= 1.0) || !(T_d <= 5000.0) || !(R_d > 0.0)) return false;
+      const hem::PRFluid f = co2_fluid();
+      const bool want_liq = (phase == hem::Phase3::Liquid);
+      const float T = float(T_d);
+      const float R = float(hem::R_gas), M = float(f.M), cs = float(f.c_shift);
+      float a, dadT, d2, b;
+      pr_params_f32(f, T, a, dadT, d2, b);
+      float v = M/float(R_d) - cs;
+      v = (v > b*1.000001f) ? v : b*1.000001f;
+      PrF32 q;
+      if (!pr_P_f32(f, T_d, T, v, want_liq, a, dadT, b, q)) return false;
+      const float L = std::log((v + float(hem::PR_sigma1)*b)/(v + float(hem::PR_sigma2)*b));
+      const float K = 1.0f/(float(hem::PR_sdiff)*b);
+      const float a0 = float(f.a_cp[0]), a1 = float(f.a_cp[1]), a2 = float(f.a_cp[2]),
+                  a3 = float(f.a_cp[3]), a4 = float(f.a_cp[4]);
+      const float hig  = R*T*(a0 + T*(a1*0.5f + T*(a2*(1.0f/3.0f) + T*(a3*0.25f + T*a4*0.2f))));
+      const float sig  = R*((a0 - 1.0f)*std::log(T) + T*(a1 + T*(a2*0.5f + T*(a3*(1.0f/3.0f) + T*a4*0.25f)))
+                            + std::log(v));
+      const float cvig = R*(a0 + T*(a1 + T*(a2 + T*(a3 + T*a4))) - 1.0f);
+      const float e_mol  = hig - R*T - (a - T*dadT)*L*K;
+      const float s_mol  = sig + R*std::log((v - b)/v) + dadT*L*K;
+      const float cv_mol = cvig + T*d2*L*K;
+      const float vr = v + cs;
+      const float cp = cv_mol - T*q.dPdT*q.dPdT/q.dPdv;
+      const float csq = -vr*vr*(cp/cv_mol)*q.dPdv/M;
+      P  = (q.P > 1.0e3f) ? q.P : 1.0e3f;
+      E  = e_mol/M; S = s_mol/M; Cv = cv_mol/M;
+      Cs = (csq > 0.0f) ? std::sqrt(csq) : 0.0f;
+      dPdrho_T = -vr*vr/M*q.dPdv;
+      if (q.ext) {
+          //  The edge moves with T: one forward difference, as in FP64
+          //  (a wider step: FP32).
+          const float hT = 1.0e-3f*T;
+          float ap, dap, d2p, bp; pr_params_f32(f, T + hT, ap, dap, d2p, bp);
+          PrF32 qp;
+          if (!pr_P_f32(f, T_d + double(hT), T + hT, v, want_liq, ap, dap, bp, qp)) return false;
+          dPdT_rho = (qp.P - q.P)/hT;
+      } else {
+          dPdT_rho = q.dPdT;
+      }
+      dedrho_T = -(T*q.dPdT - q.P_raw)*vr*vr/(M*M);
+      return std::isfinite(P) && std::isfinite(E) && std::isfinite(Cv) && std::isfinite(S);
+  }
+#endif
+
   //  Forward branch-locked (rho, T) -> {e, cv} only: the ideal-gas part
   //  and the fenced departure function, no spinodal march (e and c_v do
   //  not depend on it).  The seeded T inversion of the flattened operator

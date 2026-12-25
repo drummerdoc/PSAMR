@@ -162,6 +162,34 @@ inline void ps_eos_phase_state_rT(int phase, double rho, double T, PsPhase& ph)
     ph.valid = std::isfinite(P) && P > 0.0 && std::isfinite(T) && T > 0.0 && Cv > 0.0;
 }
 
+#if PSAMR_RELAX_F32 && defined(PSAMR_HAS_RT_F32)
+//  The FP32 forward query (EOS::RTY2PESCv_phase_f32): the search phase of
+//  the mode-6 relaxation Newton only; the same fields as above, rounded to
+//  single precision, P_nf left at P.
+AMREX_GPU_HOST_DEVICE
+inline void ps_eos_phase_state_rT_f32(int phase, double rho, double T, PsPhase& ph)
+{
+    float P, E, S, Cs, Cv, dPr, dPT, der;
+    const Phase3 ph3 = (phase == 1) ? Phase3::Liquid : Phase3::Vapor;
+    ph.rho = rho; ph.T = T;
+    if (!EOS::RTY2PESCv_phase_f32(rho, T, ph3, P, E, S, Cs, Cv, dPr, dPT, der)) {
+        ph.e = 0.0; ph.P = 0.0; ph.c = 0.0; ph.h = 0.0; ph.s = 0.0; ph.g = 0.0; ph.cv = 0.0;
+        ph.valid = false;
+        return;
+    }
+    ph.e  = double(E);
+    ph.P  = double(P);
+    ph.h  = ph.e + double(P) / rho;
+    ph.s  = double(S);
+    ph.g  = ph.h - T * ph.s;
+    ph.c  = double(Cs);
+    ph.cv = double(Cv);
+    ph.dPdrho = double(dPr); ph.dPdT = double(dPT); ph.dedrho = double(der);
+    ph.P_nf = ph.P;
+    ph.valid = P > 0.0f && T > 0.0 && Cv > 0.0f;
+}
+#endif
+
 //  Seeded T inversion on the forward surface: Newton on e(rho, T) = e
 //  with the real-fluid c_v as the slope, from T_seed, 30 % step cap,
 //  1 K floor.  Converged on both a step and a residual test (the
@@ -246,6 +274,12 @@ struct PsPhaseAPI {
     void state_from_rho_T_phase(int phase, double rho, double T, PsPhase& ph) const {
         ps_eos_phase_state_rT(phase, rho, T, ph);
     }
+#if PSAMR_RELAX_F32 && defined(PSAMR_HAS_RT_F32)
+    AMREX_GPU_HOST_DEVICE
+    void state_from_rho_T_phase_f32(int phase, double rho, double T, PsPhase& ph) const {
+        ps_eos_phase_state_rT_f32(phase, rho, T, ph);
+    }
+#endif
 
     //  Seeded (rho, e) -> T on the forward surface (ps_eos_T_seeded); on
     //  failure the bracketed inversion decides.
