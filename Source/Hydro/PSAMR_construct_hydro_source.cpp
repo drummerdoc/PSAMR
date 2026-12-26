@@ -150,8 +150,13 @@ PSAMR::construct_hydro_source (const MultiFab& S,
             //  states have their own failure check in the face solve.  At
             //  orders 1 and 2 the faces read the store out to bx grown by 2,
             //  and the pass keeps the grown box qbx.
+            //  PSAMR.ps_wp_edge_eos=1 (order 4): the reconstruction reads the
+            //  stored phase pressures of its five-cell stencils on bx grown
+            //  by two, so the pass runs over bx grown by four again (inside
+            //  qbx, numGrow() being 4 at ps_wp_mc=0).
             static const bool l_ps_o4 = (ps_dial_int("ps_wp_order", 2) == 4);
-            const Box& passbx = l_ps_o4 ? bx : qbx;
+            static const bool l_ps_ee = l_ps_o4 && (ps_dial_int("ps_wp_edge_eos", 0) != 0);
+            const Box passbx = l_ps_ee ? amrex::grow(bx, 4) : (l_ps_o4 ? bx : qbx);
             const Box& estbx = l_ps_pass ? passbx : Box::TheUnitBox();
             FArrayBox ps_est(estbx, PsEosStore::NCOMP, amrex::The_Async_Arena());
             auto const& ps_est_w = ps_est.array();
@@ -205,9 +210,16 @@ PSAMR::construct_hydro_source (const MultiFab& S,
 #endif
 #ifdef USE_PS_HYDRO
             if (l_ps_pass) {
+                if (l_ps_ee) {
+                    //  The counters stay on the valid cells, as at option 0.
+                    ParallelFor(passbx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+                        ps_cell_state_pass(i, j, k, sarr, ps_est_w, l_pres, bx.contains(IntVect(AMREX_D_DECL(i,j,k))));
+                    });
+                } else {
                 ParallelFor(passbx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
                     ps_cell_state_pass(i, j, k, sarr, ps_est_w, l_pres);
                 });
+                }
             } else
 #endif
             ParallelFor(

@@ -393,7 +393,15 @@ void avg_prims (int i, int j, int k,
 //  fell back to its raw averages, 3 when it fell back for the edge domain
 //  alone, 2 when the THINC candidate was chosen, 0 otherwise (the caller
 //  counts).
+//  EE = 1 (PSAMR.ps_wp_edge_eos=1): also the edge values of the two phase
+//  pressures from the cells' stored ones (est, the state pass's store on
+//  the box grown by four), by the same reconstruction and taper, into ep
+//  (comps 0, 1 the low edge's P1, P2; 2, 3 the high edge's); a present
+//  phase's edge pressure must be finite and at least P_FLOOR_PA, or the
+//  cell takes its raw averages and its own pressures (returns 4).  EE = 0
+//  is the function as it was; est and ep are not read.
 // ---------------------------------------------------------------------
+template <int EE = 0>
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
 int cell_edges (int idir, int i, int j, int k,
                 amrex::Array4<const Real> const& uin,
@@ -401,7 +409,9 @@ int cell_edges (int idir, int i, int j, int k,
                 int recon, int taper, int wpow, int sharpen,
                 int mc, amrex::Array4<const Real> const& wq,
                 const PsPres& pr,
-                int edom = 0, Real rho_lo = Real(0.0), Real rho_hi = Real(0.0)) noexcept
+                int edom = 0, Real rho_lo = Real(0.0), Real rho_hi = Real(0.0),
+                amrex::Array4<const Real> const& est = amrex::Array4<const Real>{},
+                amrex::Array4<Real> const& ep = amrex::Array4<Real>{}) noexcept
 {
     const int oi = (idir == 0), oj = (idir == 1), ok = (idir == 2);
     bool edom_fb = false;
@@ -421,6 +431,16 @@ int cell_edges (int idir, int i, int j, int k,
         }
     }
     const PsPrim& C = P[2];
+    Real Pk[2][5];
+    bool ep_fb = false;
+    if constexpr (EE == 1) {
+        for (int s = -2; s <= 2; ++s) {
+            const int ii = i + s*oi, jj = j + s*oj, kk = k + s*ok;
+            Pk[0][s + 2] = est(ii, jj, kk, PsEosStore::P1);
+            Pk[1][s + 2] = est(ii, jj, kk, PsEosStore::P2);
+        }
+    }
+    Real pl[2], ph[2];
     // species mass fractions of the cell, carried to both edges
     Real Y[NUM_SPECIES];
     {
@@ -515,10 +535,44 @@ int cell_edges (int idir, int i, int j, int k,
             };
             if (!in_domain(vl) || !in_domain(vr)) { fallback = true; edom_fb = true; }
         }
+        if constexpr (EE == 1) {
+            if (!fallback) {
+                const Real wl = (taper != 0) ? contact_keep(C.v[IA1] - P[1].v[IA1], pr.alpha_cond) : Real(1.0);
+                const Real wr = (taper != 0) ? contact_keep(P[3].v[IA1] - C.v[IA1], pr.alpha_cond) : Real(1.0);
+                for (int q = 0; q < 2; ++q) {
+                    const Real a = Pk[q][0], b = Pk[q][1], c = Pk[q][2], d = Pk[q][3], e = Pk[q][4];
+                    if (recon == 1) {
+                        ppm_edges(a, b, c, d, e, pl[q], ph[q]);
+                    } else {
+                        pl[q] = weno5z_left (a, b, c, d, e, wpow);
+                        ph[q] = weno5z_right(a, b, c, d, e, wpow);
+                    }
+                    if (taper != 0) {
+                        pl[q] = c + wl * (pl[q] - c);
+                        ph[q] = c + wr * (ph[q] - c);
+                    }
+                }
+                const Real pf = Real(ps_guard::P_FLOOR_PA);
+                auto p_ok = [&] (Real p, bool absent) noexcept -> bool {
+                    return std::isfinite(p) && (absent || p >= pf);
+                };
+                if (!p_ok(pl[0], C.ab1) || !p_ok(ph[0], C.ab1) ||
+                    !p_ok(pl[1], C.ab2) || !p_ok(ph[1], C.ab2)) { fallback = true; ep_fb = true; }
+            }
+        }
     }
     if (fallback) {
         for (int m = 0; m < NPRIM; ++m) { vl[m] = C.v[m]; vr[m] = C.v[m]; }
         thinc = false;
+    }
+    if constexpr (EE == 1) {
+        if (fallback) {
+            for (int q = 0; q < 2; ++q) { pl[q] = Pk[q][2]; ph[q] = Pk[q][2]; }
+        }
+        ep(i, j, k, 0) = pl[0];
+        ep(i, j, k, 1) = pl[1];
+        ep(i, j, k, 2) = ph[0];
+        ep(i, j, k, 3) = ph[1];
     }
     Real UL[NVAR], UR[NVAR];
     cons_from_prim(vl, C.ab1, C.ab2, Y, UL);
@@ -536,6 +590,7 @@ int cell_edges (int idir, int i, int j, int k,
         rq(i, j, k, RQ_SW) = regime_switch(sc) ? Real(-1.0)
                            : Real(static_cast<int>(sc.rg1) + 3 * static_cast<int>(sc.rg2));
     }
+    if constexpr (EE == 1) { if (ep_fb) return 4; }
     return fallback ? (edom_fb ? 3 : 1) : (thinc ? 2 : 0);
 }
 

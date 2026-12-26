@@ -268,7 +268,8 @@ ps_cell_eos_store(const PsCellState& s, amrex::Array4<amrex::Real> const& a,
     a(i,j,k, PsEosStore::MINORITY_C) = (s.host_is_1 ? s.queried2 : s.queried1) ? s.minority_c : Real(0.0);
     const int f = (s.queried1 ? 1 : 0) | (s.queried2 ? 2 : 0) | (s.host_floored ? 4 : 0)
                 | (s.host_no_root ? 8 : 0) | (s.minority_no_root ? 16 : 0)
-                | (s.p1_substituted ? 32 : 0) | (s.p2_substituted ? 64 : 0);
+                | (s.p1_substituted ? 32 : 0) | (s.p2_substituted ? 64 : 0)
+                | (s.host_is_1 ? 128 : 0);   // read only by ps_edge_state (ps_wp_edge_eos)
     a(i,j,k, PsEosStore::FLAGS) = Real(f);
 }
 
@@ -294,6 +295,51 @@ ps_cell_state_stored(const amrex::Real U[NVAR], const PsPres& pr,
     s.minority_no_root = (f & 16) != 0;
     s.p1_substituted   = (f & 32) != 0;
     s.p2_substituted   = (f & 64) != 0;
+    s.P_mix = s.alpha1 * s.P1 + s.alpha2 * s.P2;
+    return s;
+}
+
+//  ps_edge_state (PSAMR.ps_wp_edge_eos=1, order 4): the side state of a
+//  face from a reconstructed edge with no EOS query.  The primitives are
+//  the edge's own (ps_cell_prims of its conserved array, as ps_cell_state
+//  makes them); the phase pressures P1e, P2e are the edge values the
+//  reconstruction made of the cells' stored pressures; the sound speeds and
+//  the query flags are those of the cell the edge belongs to (its store,
+//  a).  The host is decided again from the edge's own alpha, as
+//  ps_cell_state decides it, and the cell's c_k are handed to it by phase,
+//  so ps_cell_speeds returns the cell's c1, c2.  A phase the cell did not
+//  query takes the other's pressure, as ps_cell_eos substitutes it.
+AMREX_GPU_HOST_DEVICE
+AMREX_FORCE_INLINE
+PsCellState
+ps_edge_state(const amrex::Real U[NVAR], const PsPres& pr,
+              amrex::Array4<const amrex::Real> const& a,
+              int i, int j, int k,
+              amrex::Real P1e, amrex::Real P2e) noexcept
+{
+    using amrex::Real;
+    PsCellState s;
+    ps_cell_prims(U, pr, s);
+    s.host_is_1  = (s.alpha1 >= s.alpha2);
+    const int f  = int(a(i,j,k, PsEosStore::FLAGS));
+    s.queried1         = (f & 1)  != 0;
+    s.queried2         = (f & 2)  != 0;
+    s.host_floored     = (f & 4)  != 0;
+    s.host_no_root     = (f & 8)  != 0;
+    s.minority_no_root = (f & 16) != 0;
+    s.p1_substituted   = (f & 32) != 0;
+    s.p2_substituted   = (f & 64) != 0;
+    const bool cell_h1 = (f & 128) != 0;
+    const Real hc = a(i,j,k, PsEosStore::HOST_C);
+    const Real mc = a(i,j,k, PsEosStore::MINORITY_C);
+    const Real c1 = cell_h1 ? hc : (s.queried1 ? mc : hc);
+    const Real c2 = cell_h1 ? (s.queried2 ? mc : hc) : hc;
+    s.host_c     = s.host_is_1 ? c1 : c2;
+    s.minority_c = s.host_is_1 ? c2 : c1;
+    s.P1 = P1e;
+    s.P2 = P2e;
+    if (!s.queried2)      { s.P2 = s.P1; }
+    else if (!s.queried1) { s.P1 = s.P2; }
     s.P_mix = s.alpha1 * s.P1 + s.alpha2 * s.P2;
     return s;
 }

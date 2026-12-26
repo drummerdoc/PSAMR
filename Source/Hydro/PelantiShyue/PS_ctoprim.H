@@ -89,7 +89,7 @@ void
 ps_cell_state_pass(int i, int j, int k,
                    amrex::Array4<const amrex::Real> const& u,
                    amrex::Array4<amrex::Real> const& est,
-                   const PsPres& pr)
+                   const PsPres& pr, bool count = true)
 {
     amrex::Real U[NVAR];
     for (int n = 0; n < NVAR; ++n) U[n] = ps_finite_or(u(i,j,k, n), amrex::Real(0.0));
@@ -98,9 +98,11 @@ ps_cell_state_pass(int i, int j, int k,
 #endif
     HEM_DEVFAIL_SCOPE(ps_dfs, i, j, k, hem::devfail::SITE_CTOPRIM);
     const PsCellState s = ps_cell_state(U, pr);
-    ps_guard::count_ctop_seen();
-    if (s.host_floored) ps_guard::count_ctop_host_floor();
-    if (s.p1_substituted || s.p2_substituted) ps_guard::count_ctop_sub();
+    if (count) {
+        ps_guard::count_ctop_seen();
+        if (s.host_floored) ps_guard::count_ctop_host_floor();
+        if (s.p1_substituted || s.p2_substituted) ps_guard::count_ctop_sub();
+    }
     ps_cell_eos_store(s, est, i, j, k);
 }
 

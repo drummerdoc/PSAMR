@@ -133,5 +133,31 @@ ps_max_wave_speed_from_state(int idir, const Real U[NVAR],
     return std::abs(un) + ps_frozen_cmix_from_state(U, pr);
 }
 
+//  |u_n| + c_mix of a side state already built (ps_wp_edge_eos=1: the
+//  refused face of ps_wp_face_core_s takes its LLF speed from the edge
+//  states it has, with no EOS query).  The same Wallis sum and fallback
+//  as ps_frozen_cmix_from_state.
+AMREX_GPU_HOST_DEVICE
+AMREX_FORCE_INLINE
+Real
+ps_max_wave_speed_from_cell(int idir, const PsCellState& cs,
+                            const PsPres& pr) noexcept
+{
+    const PsPhaseSpeeds s = ps_phase_speeds_from_cell(cs, pr);
+    const Real Y1 = s.m1 / s.rho;
+    const Real Y2 = Real(1.0) - Y1;
+    const Real c2_frozen = ps_cmix2(Y1, Y2, s.c1, s.c2);
+    const Real cm = (c2_frozen > Real(0.0)) ? std::sqrt(c2_frozen)
+                                            : amrex::max(s.c1, s.c2);
+    Real un = cs.ux;
+#if (AMREX_SPACEDIM >= 2)
+    if (idir == 1) un = cs.uy;
+#endif
+#if (AMREX_SPACEDIM == 3)
+    if (idir == 2) un = cs.uz;
+#endif
+    return std::abs(un) + cm;
+}
+
 #endif  // USE_PS_HYDRO
 #endif  // PS_WAVESPEED_H

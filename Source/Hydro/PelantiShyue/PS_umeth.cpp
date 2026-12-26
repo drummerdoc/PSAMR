@@ -163,6 +163,10 @@ ps_physical_flux(int idir, const Real U[NVAR], const PsCellState& s, Real F[NVAR
 //  ps_wp_face_core_s: the face from its two side states already built
 //  (sL = ps_cell_state(UL), sR = ps_cell_state(UR), or their stored
 //  rebuild, item B1).  ps_wp_face_core builds them and calls it.
+//  kCellLam (ps_wp_edge_eos=1): a refused face takes its LLF speed from
+//  the side states (ps_max_wave_speed_from_cell), so the face kernel holds
+//  no EOS query; false is the solve of each side's conserved array.
+template <bool kCellLam = false>
 AMREX_GPU_DEVICE
 AMREX_FORCE_INLINE
 void
@@ -199,8 +203,14 @@ ps_wp_face_core_s(int idir, int i, int j, int k,
             flx_loc[n] = Real(0.5) * ((FL[n] + Am[n]) + (FR[n] - Ap[n]));
         }
     } else {
-        const Real lamL    = ps_max_wave_speed_from_state(idir, UL, l_pres);
-        const Real lamR    = ps_max_wave_speed_from_state(idir, UR, l_pres);
+        Real lamL, lamR;
+        if constexpr (kCellLam) {
+            lamL = ps_max_wave_speed_from_cell(idir, sL, l_pres);
+            lamR = ps_max_wave_speed_from_cell(idir, sR, l_pres);
+        } else {
+            lamL = ps_max_wave_speed_from_state(idir, UL, l_pres);
+            lamR = ps_max_wave_speed_from_state(idir, UR, l_pres);
+        }
         const Real lam_raw = amrex::max(lamL, lamR);
         const Real lam     = std::isfinite(lam_raw) ? lam_raw : Real(0.0);
         for (int n = 0; n < NVAR; ++n) {
@@ -389,6 +399,36 @@ ps_wp_face(int idir, int i, int j, int k, int iL, int jL, int kL,
         UR[n] = ps_finite_or(src(i,  j,  k,  cR0 + n), Real(0.0));
     }
     ps_wp_face_core(idir, i, j, k, UL, UR, flx, wpf, wv, store_waves, recon_faces, vbox, l_pres);
+}
+
+//  PSAMR.ps_wp_edge_eos=1 (order 4): the face from the reconstructed edges
+//  with no EOS query.  Each side's pressures are the edge values cell_edges
+//  made of the cells' stored phase pressures (ep: comps 0, 1 the low edge's
+//  P1, P2, comps 2, 3 the high edge's), its sound speeds and flags its own
+//  cell's (est, the state pass's store); ps_edge_state, PS_state.H.
+AMREX_GPU_DEVICE
+AMREX_FORCE_INLINE
+void
+ps_wp_face_ep(int idir, int i, int j, int k, int iL, int jL, int kL,
+              amrex::Array4<const amrex::Real> const& src, int cL0,
+              amrex::Array4<const amrex::Real> const& est,
+              amrex::Array4<const amrex::Real> const& ep,
+              amrex::Array4<amrex::Real> const& flx,
+              amrex::Array4<amrex::Real> const& wpf,
+              amrex::Array4<amrex::Real> const& wv,
+              bool store_waves, bool recon_faces,
+              amrex::Box vbox,
+              const PsPres& l_pres) noexcept
+{
+    using amrex::Real;
+    Real UL[NVAR], UR[NVAR];
+    for (int n = 0; n < NVAR; ++n) {
+        UL[n] = ps_finite_or(src(iL, jL, kL, cL0 + n), Real(0.0));
+        UR[n] = ps_finite_or(src(i,  j,  k,  n), Real(0.0));
+    }
+    const PsCellState sL = ps_edge_state(UL, l_pres, est, iL, jL, kL, ep(iL, jL, kL, 2), ep(iL, jL, kL, 3));
+    const PsCellState sR = ps_edge_state(UR, l_pres, est, i, j, k, ep(i, j, k, 0), ep(i, j, k, 1));
+    ps_wp_face_core_s<true>(idir, i, j, k, UL, UR, sL, sR, flx, wpf, wv, store_waves, recon_faces, vbox, l_pres);
 }
 
 //  Item B1 (GPU review, 23 Dec 2026): the order-2 faces read raw cell
@@ -864,6 +904,17 @@ PS_umeth(const Box& bx,
         if (v != 0 && v != 1) { amrex::Abort("PSAMR.ps_wp_edge_domain must be 0 or 1"); }
         return v; }();
 
+    // PSAMR.ps_wp_edge_eos (0): under ps_wp_order=4, 1 = the faces make no
+    // EOS query: each edge's phase pressures are reconstructed from the
+    // cells' stored ones (the state pass runs over the box grown by four),
+    // its sound speeds and flags are its cell's, and a refused face takes
+    // its LLF speed from those states (docs: o4_step3_design, option 1).
+    // 0 = each edge state solved at the face.  Needs ps_wp_mc=0, non-EB.
+    static const int wp_edge_eos = []() -> int {
+        const int v = ps_dial_int("ps_wp_edge_eos", 0);
+        if (v != 0 && v != 1) { amrex::Abort("PSAMR.ps_wp_edge_eos must be 0 or 1"); }
+        return v; }();
+
     // PSAMR.ps_wp_mc (0): under ps_wp_order=4, the McCorquodale-Colella
     // conversions (PS_recon.H; docs/PLAN_high_order.pdf follow-up 12): 1 =
     // the reconstruction's primitive set from the cell's point value,
@@ -1079,6 +1130,12 @@ PS_umeth(const Box& bx,
         const int  mc_l    = wp_mc;
         const int  mcb_l   = wp_mc_bdry;
         const int  edom_l  = wp_edge_domain;
+        const bool ee_l    = (wp_order == 4) && (wp_edge_eos != 0);
+#ifdef AMREX_USE_EB
+        if (ee_l) { amrex::Abort("PSAMR.ps_wp_edge_eos=1 needs a non-EB build (the state pass's store)"); }
+#endif
+        if (ee_l && wp_mc != 0) { amrex::Abort("PSAMR.ps_wp_edge_eos=1 needs PSAMR.ps_wp_mc=0"); }
+        if (ee_l && wp_mass_pos == 0) { amrex::Abort("PSAMR.ps_wp_edge_eos=1 needs PSAMR.ps_wp_mass_pos=1 (its face launches)"); }
         const Real edom_rlo = EOS::rho_min(), edom_rhi = EOS::rho_max();
         // The cells whose conversion stencil stays inside the domain: one
         // (point) and two (average) cells in from every non-periodic face;
@@ -1142,6 +1199,21 @@ PS_umeth(const Box& bx,
         amrex::FArrayBox rq_x_fab;
         if (o4) { rq_x_fab.resize(rbx, PS_RECON::RQ_NCOMP, amrex::The_Async_Arena()); }
         auto const& rq_x = rq_x_fab.array();
+        //  ps_wp_edge_eos=1: the edges' phase pressures per direction.
+        amrex::FArrayBox ep_x_fab, ep_y_fab, ep_z_fab;
+        if (ee_l) {
+            ep_x_fab.resize(rbx, 4, amrex::The_Async_Arena());
+#if (AMREX_SPACEDIM >= 2)
+            ep_y_fab.resize(rbx, 4, amrex::The_Async_Arena());
+#endif
+#if (AMREX_SPACEDIM == 3)
+            ep_z_fab.resize(rbx, 4, amrex::The_Async_Arena());
+#endif
+        }
+        auto const& ep_x = ep_x_fab.array();
+        auto const& ep_y = ep_y_fab.array();
+        auto const& ep_z = ep_z_fab.array();
+        amrex::ignore_unused(ep_y, ep_z);
 #if (AMREX_SPACEDIM >= 2)
         amrex::FArrayBox rq_y_fab;
         if (o4) { rq_y_fab.resize(rbx, PS_RECON::RQ_NCOMP, amrex::The_Async_Arena()); }
@@ -1277,6 +1349,30 @@ PS_umeth(const Box& bx,
             BL_PROFILE_VAR_STOP(ps_wp_mc_prof);
         }
         if (o4) {
+          if (ee_l) {
+            BL_PROFILE_VAR("PS::wp_recon_edges()", ps_wp_recon_ee_prof);
+            auto ee_count = [=] AMREX_GPU_DEVICE (int rc) noexcept {
+                if (rc == 1) { ps_guard::count_recon_fallback(); } else if (rc == 3) { ps_guard::count_recon_fallback(); ps_guard::count_recon_edge_dom(); }
+                else if (rc == 4) { ps_guard::count_recon_fallback(); ps_guard::count_recon_edge_p(); } else if (rc == 2) { ps_guard::count_recon_thinc(); }
+            };
+            amrex::ParallelFor(rbx,
+            [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+                ee_count(PS_RECON::cell_edges<1>(0, i, j, k, uin_arr, rq_x, recon_l, taper_l, wpow_l, sharp_l, mc_l, wq_c, l_pres, edom_l, edom_rlo, edom_rhi, ps_est, ep_x));
+            });
+#if (AMREX_SPACEDIM >= 2)
+            amrex::ParallelFor(rbx,
+            [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+                ee_count(PS_RECON::cell_edges<1>(1, i, j, k, uin_arr, rq_y, recon_l, taper_l, wpow_l, sharp_l, mc_l, wq_c, l_pres, edom_l, edom_rlo, edom_rhi, ps_est, ep_y));
+            });
+#endif
+#if (AMREX_SPACEDIM == 3)
+            amrex::ParallelFor(rbx,
+            [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+                ee_count(PS_RECON::cell_edges<1>(2, i, j, k, uin_arr, rq_z, recon_l, taper_l, wpow_l, sharp_l, mc_l, wq_c, l_pres, edom_l, edom_rlo, edom_rhi, ps_est, ep_z));
+            });
+#endif
+            BL_PROFILE_VAR_STOP(ps_wp_recon_ee_prof);
+          } else {
             BL_PROFILE_VAR("PS::wp_recon_edges()", ps_wp_recon_prof);
             amrex::ParallelFor(rbx,
             [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
@@ -1298,6 +1394,7 @@ PS_umeth(const Box& bx,
             });
 #endif
             BL_PROFILE_VAR_STOP(ps_wp_recon_prof);
+          }
 #if !defined(AMREX_USE_GPU)
             //  Follow-up 33: the fall-back flag of each direction into the
             //  stage dump.  Host only; inert without PSAMR.ps_stage_dump.
@@ -1387,23 +1484,41 @@ PS_umeth(const Box& bx,
             amrex::FArrayBox fxe_fab(gxf, NVAR, amrex::The_Async_Arena()), wxe_fab(gxf, pc, amrex::The_Async_Arena());
             auto const& fxe = fxe_fab.array(); auto const& wxe = wxe_fab.array();
             const amrex::Array4<const Real> src_x(rq_x);
+            if (ee_l) {
+            const amrex::Array4<const Real> epc_x(ep_x);
+            amrex::ParallelFor(gxf, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+                ps_wp_face_ep(0, i, j, k, i-1, j, k, src_x, cL0, ps_est, epc_x, fxe, wxe, wp_wave_x, store_w, o4, gxf, l_pres); });
+            } else {
             amrex::ParallelFor(gxf, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
                 ps_wp_face(0, i, j, k, i-1, j, k, src_x, cL0, 0, fxe, wxe, wp_wave_x, store_w, o4, gxf, l_pres); });
+            }
 #if (AMREX_SPACEDIM >= 2)
             const amrex::Box gyf = amrex::surroundingNodes(gbx, 1);
             amrex::FArrayBox fye_fab(gyf, NVAR, amrex::The_Async_Arena()), wye_fab(gyf, pc, amrex::The_Async_Arena());
             auto const& fye = fye_fab.array(); auto const& wye = wye_fab.array();
             const amrex::Array4<const Real> src_y(rq_y);
+            if (ee_l) {
+            const amrex::Array4<const Real> epc_y(ep_y);
+            amrex::ParallelFor(gyf, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+                ps_wp_face_ep(1, i, j, k, i, j-1, k, src_y, cL0, ps_est, epc_y, fye, wye, wp_wave_y, store_w, o4, gyf, l_pres); });
+            } else {
             amrex::ParallelFor(gyf, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
                 ps_wp_face(1, i, j, k, i, j-1, k, src_y, cL0, 0, fye, wye, wp_wave_y, store_w, o4, gyf, l_pres); });
+            }
 #endif
 #if (AMREX_SPACEDIM == 3)
             const amrex::Box gzf = amrex::surroundingNodes(gbx, 2);
             amrex::FArrayBox fze_fab(gzf, NVAR, amrex::The_Async_Arena()), wze_fab(gzf, pc, amrex::The_Async_Arena());
             auto const& fze = fze_fab.array(); auto const& wze = wze_fab.array();
             const amrex::Array4<const Real> src_z(rq_z);
+            if (ee_l) {
+            const amrex::Array4<const Real> epc_z(ep_z);
+            amrex::ParallelFor(gzf, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+                ps_wp_face_ep(2, i, j, k, i, j, k-1, src_z, cL0, ps_est, epc_z, fze, wze, wp_wave_z, store_w, o4, gzf, l_pres); });
+            } else {
             amrex::ParallelFor(gzf, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
                 ps_wp_face(2, i, j, k, i, j, k-1, src_z, cL0, 0, fze, wze, wp_wave_z, store_w, o4, gzf, l_pres); });
+            }
 #endif
             //  theta per cell of the grown box: for each phase, the cell's
             //  mass over dt against its outflow (the positive parts of its
