@@ -1409,21 +1409,18 @@ PSAMR::normalize_species(amrex::MultiFab& S)
     auto const& flag = fact.getMultiEBCellFlagFab();
 #endif
 
-#ifdef _OPENMP
-#pragma omp parallel
-#endif
-    for (amrex::MFIter mfi(S, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi)
-    {
-       const amrex::Box& bx = mfi.tilebox();
-
-       const auto sarr = S.array(mfi);
+    // One launch over all boxes (GPU review item K).
+    auto const& Sma = S.arrays();
 #ifdef AMREX_USE_EB
-       auto const& flag_arr = flag.const_array(mfi);
+    auto const& fma = flag.const_arrays();
 #endif
-       amrex::ParallelFor(
-         bx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+    amrex::ParallelFor(S, [=] AMREX_GPU_DEVICE(int b, int i, int j, int k) noexcept {
+       auto const& sarr = Sma[b];
 #ifdef AMREX_USE_EB
-          if (!flag_arr(i,j,k).isCovered()) {
+       auto const& fl = fma[b];
+#endif
+#ifdef AMREX_USE_EB
+          if (!fl(i,j,k).isCovered()) {
 #endif
              amrex::Real sum = 0.;
              for (int n = 0; n < NUM_SPECIES; n++)
@@ -1441,8 +1438,7 @@ PSAMR::normalize_species(amrex::MultiFab& S)
 #ifdef AMREX_USE_EB
           } // !isCovered
 #endif
-         });
-    }
+    });
     S.FillBoundary(geom.periodicity());
 }
 
@@ -1492,75 +1488,68 @@ PSAMR::enforce_min_density(amrex::MultiFab& S_new)
   const auto l_small_dens = small_dens;
   const auto l_small_temp = small_temp;
 
-#ifdef _OPENMP
-#pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
+  // One launch per pass over all boxes (GPU review item K).  The density
+  // snapshot is one MultiFab on the state's boxes; a cell's donor search
+  // stays inside its own box (the snapshot's bounds).  On the device a box is
+  // the MFIter tile, as before; on the host the search bound is now the box
+  // rather than the tile.
+  // The donor search must see the original densities, never a cell that
+  //    another thread is concurrently resetting -- otherwise a just-floored
+  //    neighbor could win the search and we would copy from a cell that is
+  //    still being rewritten.  Only the density needs saving: a neighbor wins
+  //    the search only if its original density is at least small_dens, and
+  //    such a cell is never itself reset, so its remaining components are not
+  //    changing while we copy them out of S_new below.
+  amrex::MultiFab rho_orig_mf(S_new.boxArray(), S_new.DistributionMap(), 1, 0,
+                              amrex::MFInfo().SetArena(amrex::The_Async_Arena()));
+  auto const& Sma = S_new.arrays();
+  auto const& rma = rho_orig_mf.arrays();
+#ifdef AMREX_USE_EB
+  auto const& fma = flag.const_arrays();
 #endif
-  for (amrex::MFIter mfi(S_new, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi)
+  amrex::ParallelFor(rho_orig_mf, [=] AMREX_GPU_DEVICE(int b, int i, int j, int k) noexcept
   {
+      rma[b](i,j,k) = Sma[b](i,j,k,URHO);
+  });
 
+  // This corresponds to (density_reset_method == 1) from PSAMR
+  amrex::ParallelFor(rho_orig_mf, [=] AMREX_GPU_DEVICE(int b, int i, int j, int k) noexcept
+  {
+      auto const& S = Sma[b];
+      auto const& r = rma[b];
 #ifdef AMREX_USE_EB
-    const amrex::Box& gbx = mfi.growntilebox();
-    const auto& flag_fab = flag[mfi];
-    const auto& flag_arr = flag.const_array(mfi);
-    amrex::FabType typ = flag_fab.getType(gbx);
-    if (typ == amrex::FabType::covered) {
-      continue;
-    }
+      auto const& fl = fma[b];
 #endif
-
-    const auto& Sarr      = S_new.array(mfi);
-    const amrex::Box& bx = mfi.tilebox();
-
-    amrex::GpuArray<int,3> lo = bx.loVect3d();
-    amrex::GpuArray<int,3> hi = bx.hiVect3d();
-
-    // Snapshot the density over this tile.  The donor search below must see the
-    //    original densities, never a cell that another thread is concurrently
-    //    resetting -- otherwise a just-floored neighbor could win the search and
-    //    we would copy from a cell that is still being rewritten.
-    // Only the density needs saving: a neighbor wins the search only if its
-    //    original density is at least small_dens, and such a cell is never itself
-    //    reset, so its remaining components are guaranteed not to be changing
-    //    while we copy them out of Sarr below.
-    amrex::FArrayBox rho_orig_fab(bx, 1, amrex::The_Async_Arena());
-    const auto& rho_orig = rho_orig_fab.array();
-    amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept
-    {
-        rho_orig(i,j,k) = Sarr(i,j,k,URHO);
-    });
-
-    // This corresponds to (density_reset_method == 1) from PSAMR
-    amrex::ParallelFor(
-      bx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept
-      {
+      const amrex::Dim3 lo = amrex::lbound(r);
+      const amrex::Dim3 hi = amrex::ubound(r);
 #ifdef AMREX_USE_EB
-       if (!flag_arr(i,j,k).isCovered()) {
+       if (!fl(i,j,k).isCovered()) {
 #endif
-         if (Sarr(i,j,k,URHO) == 0.) {
+         if (S(i,j,k,URHO) == 0.) {
 
              amrex::Error("ERROR::density exactly zero in enforce_minimum_density");
 
-         } else if (Sarr(i,j,k,URHO) < l_small_dens) {
+         } else if (S(i,j,k,URHO) < l_small_dens) {
 
              // Reset to the characteristics of the adjacent state with the highest density.
-             amrex::Real max_dens = rho_orig(i,j,k);
+             amrex::Real max_dens = r(i,j,k);
              int i_set = i;
              int j_set = j;
              int k_set = k;
              for (int kk = -1; kk <= 1; kk++) {
              for (int jj = -1; jj <= 1; jj++) {
              for (int ii = -1; ii <= 1; ii++) {
-                 if ( (i+ii>=lo[0]) && (j+jj>=lo[1]) && (k+kk>=lo[2]) &&
-                      (i+ii<=hi[0]) && (j+jj<=hi[1]) && (k+kk<=hi[2])
+                 if ( (i+ii>=lo.x) && (j+jj>=lo.y) && (k+kk>=lo.z) &&
+                      (i+ii<=hi.x) && (j+jj<=hi.y) && (k+kk<=hi.z)
 #ifdef AMREX_USE_EB
-                      && !flag_arr(i+ii,j+jj,k+kk).isCovered()
+                      && !fl(i+ii,j+jj,k+kk).isCovered()
 #endif
                     ) {
-                         if (rho_orig(i+ii,j+jj,k+kk) > max_dens) {
+                         if (r(i+ii,j+jj,k+kk) > max_dens) {
                             i_set = i+ii;
                             j_set = j+jj;
                             k_set = k+kk;
-                            max_dens = rho_orig(i_set,j_set,k_set);
+                            max_dens = r(i_set,j_set,k_set);
                          }
                      }
              }
@@ -1573,28 +1562,29 @@ PSAMR::enforce_min_density(amrex::MultiFab& S_new)
                 amrex::Real small_e;
                 amrex::Real massfrac[NUM_SPECIES];
                 for (int is = 0; is < NUM_SPECIES; is++) {
-                    massfrac[is] = Sarr(i,j,k,UFS+is) / Sarr(i,j,k,URHO);
+                    massfrac[is] = S(i,j,k,UFS+is) / S(i,j,k,URHO);
                 }
                 EOS::RTY2E(l_small_dens,l_small_temp,massfrac,small_e);
-                Sarr(i,j,k,URHO)  = l_small_dens;
-                Sarr(i,j,k,UTEMP) = l_small_temp;
-                AMREX_D_TERM( Sarr(i,j,k,UMX)   = 0.;,
-                              Sarr(i,j,k,UMY)   = 0.;,
-                              Sarr(i,j,k,UMZ)   = 0.;);
-                Sarr(i,j,k,UEINT) = l_small_dens * small_e;
-                Sarr(i,j,k,UEDEN) = Sarr(i,j,k,UEINT);
+                S(i,j,k,URHO)  = l_small_dens;
+                S(i,j,k,UTEMP) = l_small_temp;
+                AMREX_D_TERM( S(i,j,k,UMX)   = 0.;,
+                              S(i,j,k,UMY)   = 0.;,
+                              S(i,j,k,UMZ)   = 0.;);
+                S(i,j,k,UEINT) = l_small_dens * small_e;
+                S(i,j,k,UEDEN) = S(i,j,k,UEINT);
              } else {
                 // This used to be called "reset_to_zone_state"
                 for (int n = 0; n < NVAR; n++) {
-                    Sarr(i,j,k,n) = Sarr(i_set,j_set,k_set,n);
+                    S(i,j,k,n) = S(i_set,j_set,k_set,n);
                 }
              }
           } // Sarr < l_small_dens
 #ifdef AMREX_USE_EB
        } // !isCovered
 #endif
-    });
-  } // mfi
+  });
+  // rho_orig_mf lives in the stream-ordered async arena: its release on return
+  // is ordered after the launches above, so no synchronisation is needed.
 }
 
 void
@@ -1711,10 +1701,8 @@ void
 PSAMR::reset_internal_energy(amrex::MultiFab& S_new, int ng)
 {
   BL_PROFILE("PSAMR::reset_internal_energy()");
-  // Ensure (rho e) isn't too small or negative
-#ifdef _OPENMP
-#pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
-#endif
+  // Ensure (rho e) isn't too small or negative.  No OpenMP region here: the
+  // MultiFab ParallelFor below threads itself on the host.
   {
     auto l_allow_small_energy                = allow_small_energy;
     auto l_allow_negative_energy             = allow_negative_energy;
@@ -1755,19 +1743,16 @@ PSAMR::reset_internal_energy(amrex::MultiFab& S_new, int ng)
         l_dual_energy_eta2            = amrex::Real(0.0);
     }
 
-    for (amrex::MFIter mfi(S_new, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi)
-    {
-        const amrex::Box& bx = mfi.growntilebox(ng);
-        const auto& sarr = S_new.array(mfi);
-        amrex::ParallelFor(
-          bx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-              PSAMR_reset_internal_e(i, j, k, sarr, l_allow_small_energy,
-              l_allow_negative_energy,
-              l_dual_energy_update_E_from_e,
-              l_dual_energy_eta2, l_small_temp,
-              l_verbose);
-        });
-    }
+    // One launch over all boxes grown by ng (GPU review item K).
+    auto const& Sma = S_new.arrays();
+    amrex::ParallelFor(S_new, amrex::IntVect(ng),
+      [=] AMREX_GPU_DEVICE(int b, int i, int j, int k) noexcept {
+          PSAMR_reset_internal_e(i, j, k, Sma[b], l_allow_small_energy,
+          l_allow_negative_energy,
+          l_dual_energy_update_E_from_e,
+          l_dual_energy_eta2, l_small_temp,
+          l_verbose);
+    });
   }
 }
 
@@ -2035,10 +2020,10 @@ PSAMR::clean_state(amrex::MultiFab& S, int ng, bool refresh_temp)
   // Nothing is floored to a non-zero value: a non-zero floor would stamp a
   // fictitious trace phase into every cell and undo the vanish fold.
   BL_PROFILE_VAR("PSAMR::clean_state(sanitise)", cs_san);
-  for (amrex::MFIter mfi(S, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi) {
-      const amrex::Box& bx = mfi.growntilebox(ng);
-      auto const& Sa = S.array(mfi);
-      amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+  {   // One launch over all boxes grown by ng (GPU review item K).
+      auto const& Sma = S.arrays();
+      amrex::ParallelFor(S, amrex::IntVect(ng), [=] AMREX_GPU_DEVICE (int b, int i, int j, int k) noexcept {
+          auto const& Sa = Sma[b];
           amrex::Real a1 = Sa(i,j,k, UALPHA1);
           //  A non-finite volume fraction is a defect, not a value to be
           //  chosen: it stops the run on every build (amrex::Abort(const

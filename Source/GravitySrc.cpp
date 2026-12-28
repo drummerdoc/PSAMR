@@ -7,7 +7,9 @@ PSAMR::construct_old_grav_source (const amrex::MultiFab& S,
 {
   old_sources[grav_src]->setVal(0.0);
 
-  if (!add_grav_src) {
+  // const_grav = 0 (every deck) gives zero sources: skip the launches
+  // (GPU review item K); the sources stay at the setVal(0) above.
+  if (!add_grav_src || const_grav == 0.0) {
     return;
   }
 
@@ -27,7 +29,9 @@ PSAMR::construct_new_grav_source (amrex::Real /*time*/, amrex::Real /*dt*/)
 {
   new_sources[grav_src]->setVal(0.0);
 
-  if (!add_grav_src) {
+  // const_grav = 0 (every deck) gives zero sources: skip the launches
+  // (GPU review item K); the sources stay at the setVal(0) above.
+  if (!add_grav_src || const_grav == 0.0) {
     return;
   }
 
