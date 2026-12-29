@@ -38,6 +38,17 @@
 #endif
 #include <cmath>
 
+//  GPU review item I: the build option PS_EOS_NOINLINE=TRUE (Exec/Make.PSAMR)
+//  compiles the two (rho,e) inversions, state_from_rho_e and
+//  state_from_rho_e_phase_try, as out-of-line device functions instead of
+//  inlining them at every call site.  Default off (inlined, as before).
+//  No effect on CPU builds.
+#if (defined(AMREX_USE_CUDA) || defined(AMREX_USE_HIP)) && defined(PSAMR_EOS_NOINLINE)
+#define PS_EOS_NOINLINE __noinline__
+#else
+#define PS_EOS_NOINLINE
+#endif
+
 namespace hem {
 
 // ---------------------------------------------------------------------
@@ -1004,7 +1015,7 @@ bool ps_newton_solve_T(const PRFluid& f, amrex::Real v_m,
 //  and "no root" is a reported verdict, not a floor.  T_init is accepted
 //  for signature compatibility and not used: the solve is seed-free.
 // =====================================================================
-AMREX_GPU_HOST_DEVICE
+AMREX_GPU_HOST_DEVICE PS_EOS_NOINLINE
 inline State state_from_rho_e(const PRFluid& f, amrex::Real rho, amrex::Real e_target,
                               amrex::Real /*T_init*/ = amrex::Real(-1.0))
 {
@@ -1369,7 +1380,7 @@ bool ps_newton_T_f32(const PRFluid& f, float v, float e_target, float T0, float&
 //  bound in `out` for the diagnostic, and the caller decides (PsPhaseAPI's
 //  ph.valid channel reports it; the wrapper below aborts).
 // =====================================================================
-AMREX_GPU_HOST_DEVICE
+AMREX_GPU_HOST_DEVICE PS_EOS_NOINLINE
 inline bool state_from_rho_e_phase_try(const PRFluid& f, amrex::Real rho,
                                        amrex::Real e_target, Phase3 phase,
                                        State& out)

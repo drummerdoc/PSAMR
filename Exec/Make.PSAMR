@@ -25,6 +25,14 @@ ifeq ($(PS_MT_INLINE), TRUE)
   DEFINES += -DPSAMR_MT_INLINE
 endif
 
+# GPU review item I: PS_EOS_NOINLINE=TRUE compiles the (rho,e) inversions
+# hem::state_from_rho_e and hem::state_from_rho_e_phase_try (hem_pr_state.H)
+# as out-of-line device functions.  Default off (inlined).  No effect on CPU
+# builds.
+ifeq ($(PS_EOS_NOINLINE), TRUE)
+  DEFINES += -DPSAMR_EOS_NOINLINE
+endif
+
 # GPU review item E: PS_EOS_NEWTON selects how the branch-locked (rho,e)
 # inversion finds T inside its proven bracket (hem_pr_state.H): 0 Illinois,
 # 1 safeguarded FP64 Newton, 2 (default, Marc 25 Dec 2026) an FP32 Newton
