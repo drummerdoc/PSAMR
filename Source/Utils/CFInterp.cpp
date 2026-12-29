@@ -1,10 +1,14 @@
 #include "CFInterp.H"
 #include <AMReX_FArrayBox.H>
 #include <AMReX_Loop.H>
+#include <AMReX_Geometry.H>
+#include <AMReX_MFInterp_C.H>
+#include <AMReX_Gpu.H>
 
 using namespace amrex;
 
 CFInterpQuarticLimited psamr_quartic_limited_interp;
+PsCellConsLinear       psamr_cell_cons_interp;
 
 namespace {
 
@@ -227,4 +231,83 @@ CFInterpQuarticLimited::interp (const FArrayBox&  crse,
                 quartic_limited_cell(ic, jc, kc, n, crsearr, finearr, target);
             });
     }
+}
+
+void
+PsCellConsLinear::interp (const FArrayBox&  crse,
+                          int               crse_comp,
+                          FArrayBox&        fine,
+                          int               fine_comp,
+                          int               ncomp,
+                          const Box&        fine_region,
+                          const IntVect&    ratio,
+                          const Geometry&   crse_geom,
+                          const Geometry&   fine_geom,
+                          Vector<BCRec> const& bcr,
+                          int               actual_comp,
+                          int               actual_state,
+                          RunOn             runon)
+{
+#ifdef AMREX_USE_GPU
+    if (runon == RunOn::Gpu && Gpu::inLaunchRegion() && crse_geom.IsCartesian()) {
+        BL_PROFILE("PsCellConsLinear::interp()");
+        AMREX_ASSERT(bcr.size() >= ncomp);
+        AMREX_ASSERT(fine.box().contains(fine_region));
+
+        // As CellConservativeLinear::interp (AMReX_Interpolater.cpp), the
+        // Cartesian branch without linear limiting.
+        Box const& cdomain = crse_geom.Domain();
+        Array4<Real const> const& crsearr = crse.const_array();
+        Array4<Real>       const& finearr = fine.array();
+
+        const Box& crse_region = CoarseBox(fine_region, ratio);
+        Box cslope_bx(crse_region);
+        for (int dim = 0; dim < AMREX_SPACEDIM; dim++) {
+            if (ratio[dim] > 1) { cslope_bx.grow(dim, -1); }
+        }
+
+        FArrayBox ccfab(cslope_bx, ncomp*AMREX_SPACEDIM);
+        Array4<Real>       const& tmp  = ccfab.array();
+        Array4<Real const> const& ctmp = ccfab.const_array();
+        AsyncArray<BCRec> async_bcr(bcr.data(), ncomp);
+        BCRec const* bcrp = async_bcr.data();
+        Elixir cceli = ccfab.elixir();
+
+        // One thread per (cell, component), component outermost so that
+        // adjacent threads take adjacent cells of one component.
+        {
+            const Long npts = cslope_bx.numPts();
+            const auto lo   = amrex::lbound(cslope_bx);
+            const auto len  = amrex::length(cslope_bx);
+            amrex::ParallelFor(npts * ncomp,
+                [=] AMREX_GPU_DEVICE (Long idx) noexcept {
+                    const int n = static_cast<int>(idx / npts);
+                    Long      r = idx - n * npts;
+                    const int i = lo.x + static_cast<int>(r % len.x);  r /= len.x;
+                    const int j = lo.y + static_cast<int>(r % len.y);  r /= len.y;
+                    const int k = lo.z + static_cast<int>(r);
+                    mf_cell_cons_lin_interp_mcslope(i, j, k, n, tmp, crsearr, crse_comp, ncomp,
+                                                    cdomain, ratio, bcrp);
+                });
+        }
+        {
+            const Long npts = fine_region.numPts();
+            const auto lo   = amrex::lbound(fine_region);
+            const auto len  = amrex::length(fine_region);
+            amrex::ParallelFor(npts * ncomp,
+                [=] AMREX_GPU_DEVICE (Long idx) noexcept {
+                    const int n = static_cast<int>(idx / npts);
+                    Long      r = idx - n * npts;
+                    const int i = lo.x + static_cast<int>(r % len.x);  r /= len.x;
+                    const int j = lo.y + static_cast<int>(r % len.y);  r /= len.y;
+                    const int k = lo.z + static_cast<int>(r);
+                    mf_cell_cons_lin_interp(i, j, k, n, finearr, fine_comp, ctmp,
+                                            crsearr, crse_comp, ncomp, ratio);
+                });
+        }
+        return;
+    }
+#endif
+    CellConservativeLinear::interp(crse, crse_comp, fine, fine_comp, ncomp, fine_region, ratio,
+                                   crse_geom, fine_geom, bcr, actual_comp, actual_state, runon);
 }

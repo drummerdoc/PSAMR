@@ -150,7 +150,8 @@ PSAMR::variableSetUp()
     interp = &amrex::eb_cell_cons_interp;
 #else
     if (cf_interp == "cons") {
-        interp = &amrex::cell_cons_interp;
+        interp = &psamr_cell_cons_interp;         // Utils/CFInterp.H (cell_cons_interp,
+                                                  // one GPU thread per cell and component)
     } else if (cf_interp == "quartic") {
         interp = &amrex::quartic_interp;
     } else if (cf_interp == "quartic_limited") {

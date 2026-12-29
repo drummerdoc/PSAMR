@@ -46,4 +46,36 @@ public:
 
 extern CFInterpQuarticLimited psamr_quartic_limited_interp;
 
+//  PSAMR.cf_interp = cons: AMReX's CellConservativeLinear without linear
+//  limiting (the same object as amrex::cell_cons_interp: monotonized-central
+//  slopes clipped to the 3^DIM neighbourhood), launched on the GPU one
+//  thread per (coarse cell, component).  AMReX's launch is
+//  ParallelFor(box, ncomp), one thread per cell looping over every
+//  component; these launches are ghost-region patches, often one block,
+//  so the components went serially on a nearly empty GPU (GPU review L1,
+//  invcount/L1).  The per-value functions (mf_cell_cons_lin_interp_mcslope,
+//  mf_cell_cons_lin_interp) are AMReX's own and per component, so the
+//  results are the same.  On the CPU, and for non-Cartesian geometries,
+//  this is AMReX's interp unchanged.
+class PsCellConsLinear : public amrex::CellConservativeLinear
+{
+public:
+    PsCellConsLinear () : amrex::CellConservativeLinear(false) {}
+    void interp (const amrex::FArrayBox& crse,
+                 int                     crse_comp,
+                 amrex::FArrayBox&       fine,
+                 int                     fine_comp,
+                 int                     ncomp,
+                 const amrex::Box&       fine_region,
+                 const amrex::IntVect&   ratio,
+                 const amrex::Geometry&  crse_geom,
+                 const amrex::Geometry&  fine_geom,
+                 amrex::Vector<amrex::BCRec> const& bcr,
+                 int                     actual_comp,
+                 int                     actual_state,
+                 amrex::RunOn            runon) override;
+};
+
+extern PsCellConsLinear psamr_cell_cons_interp;
+
 #endif
