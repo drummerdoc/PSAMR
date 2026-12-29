@@ -136,7 +136,7 @@ PSAMR::variableSetUp()
     amrex::ParmParse ppc("PSAMR");
     ppc.queryarr("center", center, 0, AMREX_SPACEDIM);
 
-    amrex::Interpolater* interp;
+    amrex::InterpBase* interp;
 
     // PSAMR.cf_interp (cons): the coarse-to-fine interpolater for the state,
     // used by FillPatch, the RK stage ghost fill (FillPatcher) and regrid.
@@ -150,8 +150,8 @@ PSAMR::variableSetUp()
     interp = &amrex::eb_cell_cons_interp;
 #else
     if (cf_interp == "cons") {
-        interp = &psamr_cell_cons_interp;         // Utils/CFInterp.H (cell_cons_interp,
-                                                  // one GPU thread per cell and component)
+        interp = psamr_cell_cons_interp_base();   // Utils/CFInterp.H (cell_cons_interp as AMReX's
+                                                  // multi-box MFCellConsLinInterp; per-box fallback)
     } else if (cf_interp == "quartic") {
         interp = &amrex::quartic_interp;
     } else if (cf_interp == "quartic_limited") {

@@ -2,6 +2,7 @@
 #define PSAMR_CFINTERP_H
 
 #include <AMReX_Interpolater.H>
+#include <AMReX_MFInterpolater.H>
 
 //  The McCorquodale--Colella limited quartic coarse-to-fine interpolant
 //  (PSAMR.cf_interp = quartic_limited; docs/PLAN_high_order.pdf, Stage 2b).
@@ -77,5 +78,25 @@ public:
 };
 
 extern PsCellConsLinear psamr_cell_cons_interp;
+
+//  PSAMR.cf_interp = cons as the state descriptor sees it: AMReX's
+//  multi-box MFCellConsLinInterp(false), the same interpolant as
+//  cell_cons_interp, which AMReX's FillPatchInterp, FillPatcher and
+//  FillCoarsePatch run as one launch per pass over all boxes of a fill
+//  instead of two launches per box (GPU review, after item L: ~1700 small
+//  launches per order-2 step).  It is also a PsCellConsLinear, the per-box
+//  interpolater, for AmrLevel's fill of a level that is not properly nested
+//  (FillPatchIteratorHelper accepts only a per-box interpolater; it finds
+//  this one by dynamic_cast).  AMReX dispatches on the multi-box type first.
+//  Hand it to the descriptor as psamr_cell_cons_interp_base().
+class PsCellConsLinearMF : public amrex::MFCellConsLinInterp, public PsCellConsLinear
+{
+public:
+    PsCellConsLinearMF () : amrex::MFCellConsLinInterp(false) {}
+};
+
+extern PsCellConsLinearMF psamr_cell_cons_interp_mf;
+inline amrex::InterpBase* psamr_cell_cons_interp_base () noexcept
+{ return static_cast<amrex::MFInterpolater*>(&psamr_cell_cons_interp_mf); }
 
 #endif

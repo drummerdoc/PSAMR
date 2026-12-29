@@ -9,6 +9,7 @@ using namespace amrex;
 
 CFInterpQuarticLimited psamr_quartic_limited_interp;
 PsCellConsLinear       psamr_cell_cons_interp;
+PsCellConsLinearMF     psamr_cell_cons_interp_mf;
 
 namespace {
 
