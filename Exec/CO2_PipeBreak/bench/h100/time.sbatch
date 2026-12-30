@@ -2,12 +2,11 @@
 #SBATCH --job-name=h100_time
 #SBATCH --account=nn12019k
 #SBATCH --partition=accel
-#SBATCH --qos=devel
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
 #SBATCH --gpus=1
-#SBATCH --mem=64G
+#SBATCH --mem-per-gpu=96G
 #SBATCH --time=02:00:00
 #SBATCH --output=h100_time_%j.out
 # H100 round, part B: 3-D jet restarts (10 steps; 50 for the box tests), each configuration twice, alternating.
@@ -23,7 +22,7 @@ run() { # order, name, exe, steps, extra inputs...
   local o=$1 nm=$2 e=$3 n=$4; shift 4; setc "$o"
   local d=$R/${o}_$nm; rm -rf "$d"; mkdir -p "$d"; cd "$d"; cp "$B/inputs.satjet_demo3_3d" .
   set +e
-  mpirun --bind-to none -np 1 "$BIN/$e.ex" inputs.satjet_demo3_3d "$GEOM" "geometry.prob_hi=4.0 1.0 1.0" amr.restart="$chk" \
+  "${LAUNCH[@]}" "$BIN/$e.ex" inputs.satjet_demo3_3d "$GEOM" "geometry.prob_hi=4.0 1.0 1.0" amr.restart="$chk" \
     max_step=$((s0+n)) stop_time=0.1 $S amrex.the_arena_init_size=$ar amr.plot_file=plt amr.plot_int=$n amr.check_int=-1 \
     amrex.verbose=1 "$@" < /dev/null > run.log 2>&1
   local x=$?; set -e

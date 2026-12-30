@@ -4,9 +4,9 @@
 #SBATCH --partition=accel
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=32
+#SBATCH --cpus-per-task=64
 #SBATCH --gpus=1
-#SBATCH --mem=200G
+#SBATCH --mem-per-gpu=180G
 #SBATCH --time=04:00:00
 #SBATCH --output=h100_build_%j.out
 # H100 round, part A: six 3-D CUDA executables of the same commit, one at a time (clean object directory between),
@@ -15,7 +15,7 @@
 set -euo pipefail
 LOGNAME_H100=build.log
 source "${PSAMR_GPU_TREE:-$HOME/src/PSAMR-gh200}/Exec/CO2_PipeBreak/bench/h100/common.sh"
-J=${J:-32}
+J=${J:-32}   # 32 compiles at once; the heaviest file alone needs ~62 GB (PS_MT_INLINE)
 cd "$T"
 git merge-base --is-ancestor 07ac49a1 HEAD || { log "tree $(git rev-parse --short HEAD) lacks 07ac49a1: git pull first"; exit 1; }
 log "tree $(git rev-parse --short HEAD), node $(hostname), $(nvidia-smi --query-gpu=name --format=csv,noheader)"

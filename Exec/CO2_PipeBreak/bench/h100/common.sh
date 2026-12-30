@@ -1,7 +1,19 @@
 # Shared settings for the H100 round (sourced by build.sbatch, time.sbatch, prof.sbatch).
 # Overridable: PSAMR_GPU_TREE (aarch64 checkout), H100_DATA (unpacked bundle), H100_OUT (results), AMREX_HOME.
 export LMOD_PAGER=none PAGER=cat GIT_PAGER=cat
-module load NRIS/GPU GCC/13.3.0 OpenMPI/5.0.3-GCC-13.3.0 CUDA/12.6.0
+# The GH200 (accel) environment and launch, as in Marc's working PeleLMeX job on Olivia.
+# Lmod's functions read unset variables, so -u is off around them.
+set +u
+module --quiet purge
+module load NRIS/GPU
+module load CUDA/12.6.0
+module load OpenMPI/5.0.3-GCC-13.3.0
+set -u
+export OMPI_MCA_pml=cm OMPI_MCA_mtl=ofi OMPI_MCA_mtl_ofi_av=table PRTE_MCA_ras_base_launch_orted_on_hn=1
+export FI_PROVIDER=cxi FI_CXI_RX_MATCH_MODE=hybrid FI_MR_CACHE_MAX_COUNT=0 FI_LOG_LEVEL=warn
+unset SLURM_MEM_PER_NODE SLURM_MEM_PER_CPU
+# One rank on the job's one GPU.
+LAUNCH=(srun --ntasks=1 --gpu-bind=single:1 --unbuffered --kill-on-bad-exit=0 --cpu-bind=cores stdbuf -oL -eL)
 export AMREX_HOME=${AMREX_HOME:-$HOME/src/amrex}
 T=${PSAMR_GPU_TREE:-$HOME/src/PSAMR-gh200}
 B=${H100_DATA:-$HOME/h100data}

@@ -4,34 +4,51 @@ The H100 is the target platform; peart's RTX PRO 6000 Blackwell (double precisio
 
 ## Commands
 
-On Olivia, in bash, from a login node:
+Olivia cannot reach peart (peart is behind the VPN), so the bundle and the results travel by hand. CUDA builds must run on a GH200 (accel) node, not a CPU node; every script below runs on one and sets the environment and launch itself, as in Marc's working PeleLMeX job (`module --quiet purge; module load NRIS/GPU CUDA/12.6.0 OpenMPI/5.0.3-GCC-13.3.0`, the cxi/ofi settings, `SLURM_MEM_PER_*` unset, one rank started with `srun --gpu-bind=single:1 ... stdbuf -oL -eL`).
+
+Once, on a login node, in bash:
 
 ```bash
-cd ~/src/PSAMR-gh200 && git fetch origin && git checkout high-order && git pull
-cd ~/src/amrex && git fetch && git checkout 65db2e4e6
-mkdir -p ~/h100data && scp marcusd@peart:/media/datastore/marcusd/CO2_PipeBreak/h100_bundle.tgz ~/ && tar xzf ~/h100_bundle.tgz -C ~/h100data
+cd ~/src && git clone git@github.com:drummerdoc/PSAMR.git PSAMR-gh200 && cd PSAMR-gh200 && git checkout high-order
+cd ~/src && [ -d amrex ] || git clone git@github.com:AMReX-Codes/amrex.git; cd amrex && git fetch && git checkout 65db2e4e6
+mkdir -p ~/h100data && tar xzf ~/h100_bundle.tgz -C ~/h100data     # the bundle copied from peart by hand
+```
+
+(If `PSAMR-gh200` already exists: `cd ~/src/PSAMR-gh200 && git checkout high-order && git pull`.)
+
+Then submit the three jobs, chained so each starts only if the one before succeeded:
+
+```bash
 cd ~ && b=$(sbatch --parsable ~/src/PSAMR-gh200/Exec/CO2_PipeBreak/bench/h100/build.sbatch)
 t=$(sbatch --parsable --dependency=afterok:$b ~/src/PSAMR-gh200/Exec/CO2_PipeBreak/bench/h100/time.sbatch)
 sbatch --dependency=afterok:$t ~/src/PSAMR-gh200/Exec/CO2_PipeBreak/bench/h100/prof.sbatch
 ```
 
-When `squeue --me` is empty:
+`build.sbatch` asks for one GH200 for up to 4 h with 64 cores and 180 GB (`--mem-per-gpu`), and compiles 32 files at a time (the `PS_MT_INLINE` build needs about 62 GB for one file; the six builds together take 1 to 2 h). If the queue refuses that request, build interactively instead, in an allocation long enough for it, then submit only the other two:
+
+```bash
+salloc --partition=accel --time=04:00:00 --ntasks=1 --cpus-per-task=64 --mem-per-gpu=180G --gpus=1 --account=nn12019k
+bash ~/src/PSAMR-gh200/Exec/CO2_PipeBreak/bench/h100/build.sbatch      # on the node; ends with DONE_BUILD in ~/h100out/build.log
+```
+
+When `squeue --me` is empty, still on Olivia:
 
 ```bash
 python3 ~/src/PSAMR-gh200/Exec/CO2_PipeBreak/bench/h100/read.py ~/h100out > ~/h100out/summary.txt
 tar czf ~/h100out.tgz --exclude='*.ex' --exclude='chk*' --exclude='plt*' --exclude='*.ncu-rep' --exclude='*.nsys-rep' -C ~ h100out
-scp ~/h100out.tgz marcusd@peart:/media/datastore/marcusd/CO2_PipeBreak/
 ```
 
-Each job writes its own log in `~/h100out` (`build.log`, `time.log`, `prof.log`) and ends it with `DONE_BUILD`, `DONE_TIME` or `DONE_PROF`. Settings that can be overridden by environment: `PSAMR_GPU_TREE` (default `~/src/PSAMR-gh200`), `H100_DATA` (`~/h100data`), `H100_OUT` (`~/h100out`), `AMREX_HOME` (`~/src/amrex`), `J` (build parallelism, 32).
+and bring `~/h100out.tgz` back by hand (to the Mac or to peart).
+
+Each job writes its own log in `~/h100out` (`build.log`, `time.log`, `prof.log`) and ends it with `DONE_BUILD`, `DONE_TIME` or `DONE_PROF`. Settings that can be overridden by environment: `PSAMR_GPU_TREE` (default `~/src/PSAMR-gh200`), `H100_DATA` (`~/h100data`), `H100_OUT` (`~/h100out`), `AMREX_HOME` (`~/src/amrex`), `J` (build parallelism; default the allocation's cores).
 
 ## What runs
 
-The bundle (`h100_bundle.tgz`, made on peart by `pack_peart.sh`) holds the two jet checkpoints (`chk_o2` = j100/o2 step 410, `chk_o4` = j100/o4 step 150), the deck, the PRTab tables, and peart's plotfiles of the default code after 10 steps (`ref_o2`, `ref_o4`; L2 binary a7e16af0, the same code as the default here).
+The bundle (`h100_bundle.tgz`, made on peart by `pack_peart.sh` and copied to Olivia by hand) holds the two jet checkpoints (`chk_o2` = j100/o2 step 410, `chk_o4` = j100/o4 step 150), the deck, the PRTab tables, and peart's plotfiles of the default code after 10 steps (`ref_o2`, `ref_o4`; L2 binary a7e16af0, the same code as the default here).
 
-- **build.sbatch** (accel, 4 h, 200 GB): six 3-D CUDA executables of one commit, `CUDA_ARCH=90`, a clean object directory before each, with build time and peak compile memory: `def` (default), `e0` and `e1` (`PS_EOS_NEWTON=0`, `1`), `ni` (`PS_EOS_NOINLINE=TRUE`), `tab` (`Eos_Model=PRTab`), `mti` (`PS_MT_INLINE=TRUE`, about 62 GB for one file). Register and stack use of `def` and `ni` (cuobjdump); `fcompare` for aarch64.
-- **time.sbatch** (accel devel, 2 h): the 10-step jet restarts used on peart, at orders 2 and 4, each configuration twice, alternating: `def`, `e0`, `e1`, `tab`, `ni`, `def` with `amrex.max_gpu_streams=4`, `def` with `PSAMR.ps_wp_edge_eos=1` (order 4); 50-step runs with regrid interval 2 or 4 and `max_grid_size` 64 or 128 (as peart's deck test); and `def` against `mti` at `PSAMR.ps_relax_mode=2` (order 2), the only mode that calls the out-of-line mass-transfer functions. Every variant's plotfile is compared with `def`'s, and `def`'s with peart's.
-- **prof.sbatch** (accel devel, 2 h): nsys of `def` for 3 steps at each order (steady step, idle share, kernel groups, top kernels, launch and synchronisation calls), and ncu `--set full` on the relaxation kernels (orders 2 and 4) and `PS_umeth` (order 4), with the metrics of peart's 25 Dec capture.
+- **build.sbatch** (accel, 4 h, 180 GB): six 3-D CUDA executables of one commit, `CUDA_ARCH=90`, a clean object directory before each, with build time and peak compile memory: `def` (default), `e0` and `e1` (`PS_EOS_NEWTON=0`, `1`), `ni` (`PS_EOS_NOINLINE=TRUE`), `tab` (`Eos_Model=PRTab`), `mti` (`PS_MT_INLINE=TRUE`, about 62 GB for one file). Register and stack use of `def` and `ni` (cuobjdump); `fcompare` for aarch64.
+- **time.sbatch** (accel, 2 h): the 10-step jet restarts used on peart, at orders 2 and 4, each configuration twice, alternating: `def`, `e0`, `e1`, `tab`, `ni`, `def` with `amrex.max_gpu_streams=4`, `def` with `PSAMR.ps_wp_edge_eos=1` (order 4); 50-step runs with regrid interval 2 or 4 and `max_grid_size` 64 or 128 (as peart's deck test); and `def` against `mti` at `PSAMR.ps_relax_mode=2` (order 2), the only mode that calls the out-of-line mass-transfer functions. Every variant's plotfile is compared with `def`'s, and `def`'s with peart's.
+- **prof.sbatch** (accel, 2 h): nsys of `def` for 3 steps at each order (steady step, idle share, kernel groups, top kernels, launch and synchronisation calls), and ncu `--set full` on the relaxation kernels (orders 2 and 4) and `PS_umeth` (order 4), with the metrics of peart's 25 Dec capture.
 
 ## Predictions (written 30 Dec 2026, before any run)
 
